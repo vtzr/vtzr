@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { profile } from '../src/kit.mjs';
 import { world } from '../src/world.mjs';
 
 const USER = process.env.GH_USER || 'vtzr';
@@ -99,11 +100,11 @@ async function contributionWeeks() {
 
 async function signal(today) {
   const { user } = await gql('query($l:String!){ user(login:$l){ createdAt } }', { l: USER });
-  const start = new Date(user.createdAt).getUTCFullYear(), last = today.getUTCFullYear(), days = [];
+  const start = new Date(user.createdAt).getUTCFullYear(), last = today.getUTCFullYear(), days = [], origin = new Date(Date.parse(profile.first) - 86400000).toISOString().slice(0, 10);
   for (let y = start; y <= last; y++) {
     const from = new Date(Date.UTC(y, 0, 1)).toISOString(), to = y === last ? today.toISOString() : new Date(Date.UTC(y, 11, 31, 23, 59, 59)).toISOString();
     const d = await gql('query($l:String!,$f:DateTime!,$t:DateTime!){ user(login:$l){ contributionsCollection(from:$f,to:$t){ contributionCalendar{ weeks{ contributionDays{ date contributionCount } } } } } }', { l: USER, f: from, t: to });
-    for (const w of d.user.contributionsCollection.contributionCalendar.weeks) for (const x of w.contributionDays) if (x.date.startsWith(`${y}-`) && x.contributionCount) days.push([x.date, x.contributionCount]);
+    for (const w of d.user.contributionsCollection.contributionCalendar.weeks) for (const x of w.contributionDays) if (x.date >= origin && x.date.startsWith(`${y}-`) && x.contributionCount) days.push([x.date, x.contributionCount]);
   }
   if (!days.length) return undefined;
   days.sort((a, b) => a[0].localeCompare(b[0]));
