@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { renderTerminal } from './terminal.mjs';
+import { renderProfile } from './terminal.mjs';
 
 const USER = process.env.GH_USER || 'vtzr';
 const TOKEN = process.env.GH_TOKEN;
@@ -110,7 +110,6 @@ if (full) {
   console.log(`sun refresh only (stats are ${age.toFixed(1)}h old)`);
 }
 
-const syncedAt = now.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 mkdirSync(OUT_DIR, { recursive: true });
 writeFileSync(STATS_FILE, JSON.stringify(stats) + '\n');
-writeFileSync(SVG_FILE, renderTerminal({ stats, heatmap: stats.heatmap, crt: true, syncedAt, world: 'map', since: 2022, sunAt: now, home: { lat: -23.55, lon: -46.63, label: 'brasil / sp', time: now.toLocaleTimeString('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }) } }));
+writeFileSync(SVG_FILE, renderProfile(stats, now));

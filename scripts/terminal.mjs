@@ -49,7 +49,7 @@ export function subsolar(date) {
 export function renderTerminal(opts = {}) {
   const {
     stats = { commits: 0, loc: 0 }, groups = profile.groups, heatmap = null, crt = false,
-    syncedAt = null, lastCommand = null, world = null, sunAt = null, home = null, since = null,
+    syncedAt = null, lastCommand = null, world = null, sunAt = null, home = null, since = null, live = false,
   } = opts;
   let t = crt ? 1.1 : 0.4, y = 78, body = '', uid = 0;
   const cur = [];
@@ -187,7 +187,10 @@ export function renderTerminal(opts = {}) {
       const time = t + 0.15 + (c / cols) * 1.8 + (r / rowsN) * 0.25;
       out += `<rect x="${X0 + c * step}" y="${y - 12 + r * step}" width="${dot}" height="${dot}" rx="1.5" fill="${C.amber}" opacity="0"><animate attributeName="opacity" values="0;${OP[lvl(days[day])]}" keySplines="0.25 0.1 0.25 1" calcMode="spline" begin="${s2(time)}" dur="0.9s" fill="freeze"/></rect>`;
     });
-    if (sunAt) out += nightOverlay({ x0: X0, y0: y - 12, step, dot, dlon, top, rowsN, cols, begin: t + 2.2 });
+    if (sunAt) {
+      const night = nightOverlay({ x0: X0, y0: y - 12, step, dot, dlon, top, rowsN, cols, pts, begin: t + 2.2 });
+      out = night.under + out + night.over;
+    }
     if (home) out += homeMarker({ x0: X0, y0: y - 12, step, dot, dlon, top, begin: t + (sunAt ? 3.0 : 2.2) });
     body += show(out, t);
     y += rowsN * step + 4;
@@ -195,30 +198,63 @@ export function renderTerminal(opts = {}) {
     t += (sunAt ? 3.0 : 2.2) + (home ? 1.2 : 0.1);
   };
 
-  function nightOverlay({ x0, y0, step, dot, dlon, top, rowsN, cols, begin }) {
+  function clock(x, y, fs, cls, seconds, offsetMs) {
+    const cw = fs * 0.6, lh = fs * 2, now = (((sunAt.getTime() + offsetMs) / 1000) % 86400 + 86400) % 86400;
+    const units = [[24, 3600, 0], [60, 60, 3], ...(seconds ? [[60, 1, 6]] : [])];
+    return units.map(([count, size, col], i) => {
+      const id = `ck${uid++}`, cx = x + col * cw, steps = Array.from({ length: count }, (_, k) => k);
+      const colon = i ? `<text x="${(cx - cw).toFixed(1)}" y="${y.toFixed(1)}" class="${cls}">:</text>` : '';
+      const strip = steps.map(k => `<tspan x="${cx.toFixed(1)}" y="${(y + k * lh).toFixed(1)}">${String(k).padStart(2, '0')}</tspan>`).join('');
+      return `${colon}<clipPath id="${id}"><rect x="${cx.toFixed(1)}" y="${(y - fs).toFixed(1)}" width="${(cw * 2).toFixed(1)}" height="${(fs * 1.3).toFixed(1)}"/></clipPath>` +
+        `<g clip-path="url(#${id})"><text class="${cls}">${strip}<animateTransform attributeName="transform" type="translate" values="${steps.map(k => `0 ${(-k * lh).toFixed(1)}`).join(';')}" keyTimes="${steps.map(k => (k / count).toFixed(6)).join(';')}" calcMode="discrete" dur="${count * size}s" begin="-${(now % (count * size)).toFixed(3)}s" repeatCount="indefinite"/></text></g>`;
+    }).join('');
+  }
+
+  function nightOverlay({ x0, y0, step, dot, dlon, top, rowsN, cols, pts: cells, begin }) {
     const sun = subsolar(sunAt), rad = Math.PI / 180;
     const dec = Math.abs(sun.lat) < 0.1 ? 0.1 : sun.lat;
     const X = lon => x0 + ((lon + 180) / dlon - 0.5) * step + dot / 2;
     const Y = lat => y0 + ((top - lat) / dlon - 0.5) * step + dot / 2;
     const mapH = rowsN * step, mapW = cols * step;
     const curve = [];
-    for (let lon = -180; lon <= 180; lon += 2) {
+    for (let lon = -210; lon <= (live ? 570 : 210); lon += 2) {
       const lat = Math.atan(-Math.cos((lon - sun.lon) * rad) / Math.tan(dec * rad)) / rad;
       curve.push([X(lon), Y(lat)]);
     }
-    const edge = dec < 0 ? y0 - 20 : y0 + mapH + 20;
+    const edge = dec < 0 ? y0 - 60 : y0 + mapH + 60;
     const pts = curve.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
-    const poly = `${curve[0][0].toFixed(1)},${edge} ${pts} ${curve[curve.length - 1][0].toFixed(1)},${edge}`;
+    const layers = 8, spread = 20, shade = 1 - Math.pow(0.5, 1 / layers), side = dec < 0 ? 1 : -1;
+    const dusk = Array.from({ length: layers }, (_, k) => {
+      const d = side * spread * ((2 * k) / (layers - 1) - 1);
+      const edgePts = curve.map(([px, py], i) => {
+        const [ax, ay] = curve[Math.max(0, i - 1)], [bx, by] = curve[Math.min(curve.length - 1, i + 1)];
+        const len = Math.hypot(bx - ax, by - ay) || 1;
+        return `${(px - ((by - ay) / len) * d).toFixed(1)},${(py + ((bx - ax) / len) * d).toFixed(1)}`;
+      });
+      return `<polygon points="${curve[0][0].toFixed(1)},${edge} ${edgePts.join(' ')} ${curve[curve.length - 1][0].toFixed(1)},${edge}" fill-opacity="${shade.toFixed(4)}"/>`;
+    }).join('');
     const fade = to => `<animate attributeName="opacity" values="0;${to}" keySplines="0.25 0.1 0.25 1" calcMode="spline" begin="${s2(begin)}" dur="1.2s" fill="freeze"/>`;
     const sx = X(sun.lon), sy = Y(sun.lat), sunIn = sy > y0 && sy < y0 + mapH;
-    const when = sunAt.toISOString().slice(11, 16);
-    return `<clipPath id="mapclip"><rect x="${x0 - 4}" y="${y0 - 4}" width="${mapW + 8}" height="${mapH + 8}"/></clipPath>
-<g clip-path="url(#mapclip)">
-<polygon points="${poly}" fill="#000" opacity="0">${fade(0.45)}</polygon>
-<polyline points="${pts}" fill="none" stroke="${C.soft}" stroke-width="1.2" stroke-dasharray="3 4" opacity="0">${fade(0.55)}</polyline>
-${sunIn ? `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="22" fill="url(#sun)" opacity="0">${fade(1)}</circle><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="4" fill="${C.soft}" opacity="0">${fade(1)}</circle>` : ''}
-</g>
-<text x="${x0 + mapW - 8}" y="${y0 + mapH - 2}" text-anchor="end" class="t" opacity="0">${fade(1)}day / night at ${when} UTC</text>\n`;
+    const when = sunAt.toISOString().slice(11, 16), right = x0 + mapW - 8, ty = y0 + mapH - 2, tw = 7.2;
+    const drift = live ? `<animateTransform attributeName="transform" type="translate" from="0 0" to="${-mapW} 0" dur="86400s" repeatCount="indefinite"/>` : '';
+    const suns = sunIn ? (live ? [sx, sx + mapW] : [sx]) : [];
+    const label = live
+      ? `<g opacity="0">${fade(1)}<text x="${(right - 27 * tw).toFixed(1)}" y="${ty}" class="t">day / night at</text>${clock(right - 12 * tw, ty, 12, 't', true, 0)}<text x="${right}" y="${ty}" text-anchor="end" class="t">UTC</text></g>`
+      : `<text x="${right}" y="${ty}" text-anchor="end" class="t" opacity="0">${fade(1)}day / night at ${when} UTC</text>`;
+    const landPath = cells.map(([c, r]) => `M${x0 + c * step} ${y0 + r * step}h${dot}v${dot}h-${dot}z`).join('');
+    const stops = `<stop offset="0" stop-color="${C.bg}"/><stop offset=".3" stop-color="${C.bg}" stop-opacity=".84"/><stop offset=".65" stop-color="${C.bg}" stop-opacity=".28"/><stop offset="1" stop-color="${C.bg}" stop-opacity="0"/>`;
+    const grad = (id, x1, y1, x2, y2) => `<linearGradient id="${id}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops}</linearGradient>`;
+    const fx = 110, fy = 80, bx = x0 - 8, by = y0 - 8, bw = mapW + 16, bh = mapH + 16;
+    const strip = (x, y, w, h, id) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${id})"/>`;
+    const under = `<defs>${grad('eL', 0, 0, 1, 0)}${grad('eR', 1, 0, 0, 0)}${grad('eT', 0, 0, 0, 1)}${grad('eB', 0, 1, 0, 0)}
+<clipPath id="mapclip"><rect x="${bx + 1}" y="${by + 1}" width="${bw - 2}" height="${bh - 2}"/></clipPath>
+<clipPath id="landclip"><path d="${landPath}"/></clipPath></defs>
+<g opacity="0">${fade(1)}<g clip-path="url(#mapclip)"><g>${drift}<g id="dusk" fill="#000">${dusk}</g><polyline points="${pts}" fill="none" stroke="${C.soft}" stroke-width="1.2" stroke-dasharray="3 4" stroke-opacity=".5"/></g></g>
+${strip(bx, by, fx, bh, 'eL')}${strip(bx + bw - fx, by, fx, bh, 'eR')}${strip(bx, by, bw, fy, 'eT')}${strip(bx, by + bh - fy, bw, fy, 'eB')}</g>\n`;
+    const over = `<g opacity="0">${fade(1)}<g clip-path="url(#landclip)"><g>${drift}<use href="#dusk"/></g></g>
+<g clip-path="url(#mapclip)"><g>${drift}${suns.map(cx => `<circle cx="${cx.toFixed(1)}" cy="${sy.toFixed(1)}" r="22" fill="url(#sun)"/><circle cx="${cx.toFixed(1)}" cy="${sy.toFixed(1)}" r="4" fill="${C.soft}"/>`).join('')}</g></g></g>
+${label}\n`;
+    return { under, over };
   }
 
   function homeMarker({ x0, y0, step, dot, dlon, top, begin }) {
@@ -237,7 +273,7 @@ ${sunIn ? `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="22" fill="url(
 <g opacity="0"><animate attributeName="opacity" values="0;1" keySplines="0.25 0.1 0.25 1" calcMode="spline" begin="${b2}" dur="0.9s" fill="freeze"/><animateTransform attributeName="transform" type="translate" values="-6 0;0 0" keySplines="0.25 0.1 0.25 1" calcMode="spline" begin="${b2}" dur="0.9s" fill="freeze"/>
 <rect x="${(ex + 1).toFixed(1)}" y="${(ky - 9).toFixed(1)}" width="${((Math.max(2, (home.label || '').length + local.length)) * 6 + 8).toFixed(1)}" height="31" rx="4" fill="${C.bg}" fill-opacity=".97" stroke="${C.border}"/>
 <text x="${(ex + 5).toFixed(1)}" y="${(ky + 4).toFixed(1)}" class="me">me</text>
-<text x="${(ex + 5).toFixed(1)}" y="${(ky + 17).toFixed(1)}" class="loc">${esc(home.label || '')}${esc(local)}</text>
+<text x="${(ex + 5).toFixed(1)}" y="${(ky + 17).toFixed(1)}" class="loc">${esc(home.label || '')}${esc(live ? ' · ' : local)}</text>${live ? clock(ex + 5 + ((home.label || '').length + 3) * 6, ky + 17, 10, 'loc', false, home.offset * 60000) : ''}
 </g>
 </g>\n`;
   }
@@ -323,4 +359,16 @@ ${cursor}
 <rect x="1" y="37" width="${W - 2}" height="${H - 38}" fill="url(#scan)" opacity=".5"/>
 </svg>
 `;
+}
+
+export function renderProfile(stats, now, live = false) {
+  const zone = { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' };
+  const time = now.toLocaleTimeString('en-GB', zone);
+  const [h, m] = time.split(':').map(Number);
+  const offset = ((h * 60 + m - now.getUTCHours() * 60 - now.getUTCMinutes() + 720 + 1440) % 1440) - 720;
+  return renderTerminal({
+    stats, heatmap: stats.heatmap, crt: true, world: 'map', since: 2022, sunAt: now, live,
+    syncedAt: now.toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
+    home: { lat: -23.55, lon: -46.63, label: 'brasil / sp', time, offset },
+  });
 }
