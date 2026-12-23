@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { renderProfile } from './terminal.mjs';
+import { world } from '../src/world.mjs';
 
 const USER = process.env.GH_USER || 'vtzr';
 const TOKEN = process.env.GH_TOKEN;
@@ -90,11 +90,26 @@ async function contributionWeeks() {
   return d.user.contributionsCollection.contributionCalendar.weeks.map(w => w.contributionDays.map(x => x.contributionCount));
 }
 
+async function signal(today) {
+  const { user } = await gql('query($l:String!){ user(login:$l){ createdAt } }', { l: USER });
+  const start = new Date(user.createdAt).getUTCFullYear(), last = today.getUTCFullYear(), days = [];
+  for (let y = start; y <= last; y++) {
+    const from = new Date(Date.UTC(y, 0, 1)).toISOString(), to = y === last ? today.toISOString() : new Date(Date.UTC(y, 11, 31, 23, 59, 59)).toISOString();
+    const d = await gql('query($l:String!,$f:DateTime!,$t:DateTime!){ user(login:$l){ contributionsCollection(from:$f,to:$t){ contributionCalendar{ weeks{ contributionDays{ date contributionCount } } } } } }', { l: USER, f: from, t: to });
+    for (const w of d.user.contributionsCollection.contributionCalendar.weeks) for (const x of w.contributionDays) if (x.date.startsWith(`${y}-`) && x.contributionCount) days.push([x.date, x.contributionCount]);
+  }
+  if (!days.length) return undefined;
+  days.sort((a, b) => a[0].localeCompare(b[0]));
+  const first = Date.parse(`${days[0][0]}T00:00:00Z`), weeks = Array(Math.floor((today - first) / 604800000) + 1).fill(0);
+  for (const [date, n] of days) weeks[Math.max(0, Math.min(weeks.length - 1, Math.floor((Date.parse(`${date}T00:00:00Z`) - first) / 604800000)))] += n;
+  return { first: new Date(first).toISOString(), weeks };
+}
+
 const now = new Date();
 const FULL_EVERY_HOURS = 24;
 const cached = existsSync(STATS_FILE) ? JSON.parse(readFileSync(STATS_FILE, 'utf8')) : null;
 const age = cached?.updatedAt ? (now - new Date(cached.updatedAt)) / 3600000 : Infinity;
-const full = process.env.FORCE_FULL === 'true' || !cached?.heatmap || age >= FULL_EVERY_HOURS - 0.5;
+const full = process.env.FORCE_FULL === 'true' || !cached?.heatmap || !cached?.signal || age >= FULL_EVERY_HOURS - 0.5;
 
 let stats;
 if (full) {
@@ -102,14 +117,15 @@ if (full) {
     commits: await totalCommits(),
     loc: countLines(await ownRepos()),
     heatmap: await contributionWeeks(),
+    signal: await signal(now),
     updatedAt: now.toISOString(),
   };
   console.log('full refresh — commits:', stats.commits, 'loc:', stats.loc);
 } else {
   stats = cached;
-  console.log(`sun refresh only (stats are ${age.toFixed(1)}h old)`);
+  console.log(`redraw only (stats are ${age.toFixed(1)}h old)`);
 }
 
 mkdirSync(OUT_DIR, { recursive: true });
 writeFileSync(STATS_FILE, JSON.stringify(stats) + '\n');
-writeFileSync(SVG_FILE, renderProfile(stats, now));
+writeFileSync(SVG_FILE, world({ stats, now }));

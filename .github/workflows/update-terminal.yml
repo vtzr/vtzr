@@ -15,7 +15,7 @@ on:
         default: manual
   push:
     branches: [main]
-    paths: ['scripts/**', '.github/workflows/update-terminal.yml']
+    paths: ['scripts/**', 'src/**', '.github/workflows/update-terminal.yml']
 
 permissions:
   contents: write

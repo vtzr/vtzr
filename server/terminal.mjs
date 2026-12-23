@@ -1,4 +1,4 @@
-import { renderProfile } from '../scripts/terminal.mjs';
+import { world } from '../src/world.mjs';
 
 const STATS_URL = 'https://raw.githubusercontent.com/vtzr/vtzr/output/stats.json';
 const STATS_TTL = 10 * 60 * 1000;
@@ -17,12 +17,13 @@ async function loadStats() {
 }
 
 export default async function handler(req, res) {
+  const query = new URL(req.url, 'http://localhost').searchParams;
   try {
-    const stats = await loadStats();
+    const svg = world({ stats: await loadStats(), now: new Date(), narrow: query.has('m'), still: query.has('still') });
     res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-store, max-age=0, must-revalidate');
     res.statusCode = 200;
-    res.end(renderProfile(stats, new Date(), true));
+    res.end(svg);
   } catch {
     res.statusCode = 302;
     res.setHeader('Cache-Control', 'no-store');
