@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const font = w => readFileSync(join(here, 'fonts', `jbm-${w}.woff2`)).toString('base64');
@@ -46,12 +47,48 @@ export function subsolar(date) {
   return { lat: dec, lon };
 }
 
+const EASE = '0.25 0.1 0.25 1';
+const falloff = (color, peak, core = color) => Array.from({ length: 13 }, (_, i) => {
+  const x = i / 12, v = (Math.exp(-4 * x * x) - Math.exp(-4)) / (1 - Math.exp(-4));
+  const mix = [1, 3, 5].map(k => Math.round(parseInt(core.slice(k, k + 2), 16) * v * v + parseInt(color.slice(k, k + 2), 16) * (1 - v * v)));
+  return `<stop offset="${x.toFixed(3)}" stop-color="rgb(${mix.join(',')})" stop-opacity="${(peak * v).toFixed(4)}"/>`;
+}).join('');
+const DOT = 6, STEP = 9;
+
+function daylight(lon, lat, sun) {
+  const rad = Math.PI / 180;
+  const up = Math.sin(lat * rad) * Math.sin(sun.lat * rad) + Math.cos(lat * rad) * Math.cos(sun.lat * rad) * Math.cos((lon - sun.lon) * rad);
+  const k = Math.min(1, Math.max(0, (up + 0.2) / 0.36));
+  return 0.36 + k * k * (3 - 2 * k) * 0.62 + Math.max(0, up) * 0.34;
+}
+
+let GRAIN = null;
+function grain() {
+  if (GRAIN) return GRAIN;
+  const n = 128, raw = Buffer.alloc(n * (n * 4 + 1));
+  let seed = 20221;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    seed = (seed * 16807) % 2147483647;
+    const i = y * (n * 4 + 1) + 1 + x * 4;
+    raw[i] = 255; raw[i + 1] = 176; raw[i + 2] = 40; raw[i + 3] = seed % 9;
+  }
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(n, 0); head.writeUInt32BE(n, 4); head[8] = 8; head[9] = 6;
+  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
+  return GRAIN = png.toString('base64');
+}
+
 export function renderTerminal(opts = {}) {
   const {
     stats = { commits: 0, loc: 0 }, groups = profile.groups, heatmap = null, crt = false,
     syncedAt = null, lastCommand = null, world = null, sunAt = null, home = null, since = null, live = false,
   } = opts;
-  let t = crt ? 1.1 : 0.4, y = 78, body = '', uid = 0;
+  let t = crt ? 1.7 : 0.4, y = 78, body = '', uid = 0;
   const cur = [];
   const at = (time, x, yy) => cur.push([time, x, yy]);
   const show = (inner, time) => `<g opacity="0"><set attributeName="opacity" to="1" begin="${s2(time)}" fill="freeze"/>${inner}</g>\n`;
@@ -173,7 +210,7 @@ export function renderTerminal(opts = {}) {
   const heatWorld = () => {
     command('git contributions --last 52w --world', '# a year of code, west → east');
     const days = heatmap.flat(), lvl = levels(days);
-    const step = 9, dot = 6, cols = Math.floor(INNER / step) + 1, dlon = 360 / (cols - 1 + 1);
+    const step = STEP, dot = DOT, cols = Math.floor(INNER / step) + 1, dlon = 360 / cols;
     const top = 78, bottom = -56, rowsN = Math.round((top - bottom) / dlon);
     const pts = [];
     for (let r = 0; r < rowsN; r++) for (let c = 0; c < cols; c++) {
@@ -181,21 +218,26 @@ export function renderTerminal(opts = {}) {
       if (landFrac(Math.floor(lon - dlon / 2), Math.ceil(lon + dlon / 2), Math.ceil(lat + dlon / 2), Math.floor(lat - dlon / 2)) >= 0.35) pts.push([c, r]);
     }
     pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const sweep = 1.9, reach = x => t + 0.1 + ((x - X0) / (cols * step)) * sweep;
+    const suns = sunAt ? Array.from({ length: live ? 7 : 1 }, (_, h) => subsolar(new Date(sunAt.getTime() + h * 3600000))) : [];
     let out = '';
     pts.forEach(([c, r], k) => {
       const day = Math.min(days.length - 1, Math.floor((k * days.length) / pts.length));
-      const time = t + 0.15 + (c / cols) * 1.8 + (r / rowsN) * 0.25;
-      out += `<rect x="${X0 + c * step}" y="${y - 12 + r * step}" width="${dot}" height="${dot}" rx="1.5" fill="${C.amber}" opacity="0"><animate attributeName="opacity" values="0;${OP[lvl(days[day])]}" keySplines="0.25 0.1 0.25 1" calcMode="spline" begin="${s2(time)}" dur="0.9s" fill="freeze"/></rect>`;
+      const lon = -180 + (c + 0.5) * dlon, lat = top - (r + 0.5) * dlon, base = OP[lvl(days[day])];
+      const lit = suns.length ? suns.map(sun => Math.min(1, base * daylight(lon, lat, sun))) : [base];
+      const time = reach(X0 + c * step) + (r / rowsN) * 0.3;
+      const moves = Math.max(...lit) - Math.min(...lit) > 0.02;
+      out += `<rect x="${X0 + c * step}" y="${y - 12 + r * step}" width="${dot}" height="${dot}" rx="1.5" opacity="0"><animate attributeName="opacity" values="0;${lit[0].toFixed(3)}" keySplines="${EASE}" calcMode="spline" begin="${s2(time)}" dur="1.1s" fill="freeze"/>` +
+        (moves ? `<animate attributeName="opacity" values="${lit.map(v => v.toFixed(3)).join(';')}" begin="${s2(time + 1.1)}" dur="${(lit.length - 1) * 3600}s" fill="freeze"/>` : '') + '</rect>';
     });
-    if (sunAt) {
-      const night = nightOverlay({ x0: X0, y0: y - 12, step, dot, dlon, top, rowsN, cols, pts, begin: t + 2.2 });
-      out = night.under + out + night.over;
-    }
-    if (home) out += homeMarker({ x0: X0, y0: y - 12, step, dot, dlon, top, begin: t + (sunAt ? 3.0 : 2.2) });
+    out = `<g fill="${C.amber}">${out}</g>`;
+    const frame = { x0: X0, y0: y - 12, step, dot, dlon, top, rowsN, cols, reach, sweep };
+    if (sunAt) out = skyLine(frame) + out + skySun(frame);
+    if (home) out += homeMarker({ ...frame, begin: reach(X0 + ((home.lon + 180) / dlon) * step) + 0.7 });
     body += show(out, t);
     y += rowsN * step + 4;
     at(t, X0, y);
-    t += (sunAt ? 3.0 : 2.2) + (home ? 1.2 : 0.1);
+    t += sweep + 1.3;
   };
 
   function clock(x, y, fs, cls, seconds, offsetMs) {
@@ -210,51 +252,39 @@ export function renderTerminal(opts = {}) {
     }).join('');
   }
 
-  function nightOverlay({ x0, y0, step, dot, dlon, top, rowsN, cols, pts: cells, begin }) {
-    const sun = subsolar(sunAt), rad = Math.PI / 180;
-    const dec = Math.abs(sun.lat) < 0.1 ? 0.1 : sun.lat;
-    const X = lon => x0 + ((lon + 180) / dlon - 0.5) * step + dot / 2;
-    const Y = lat => y0 + ((top - lat) / dlon - 0.5) * step + dot / 2;
-    const mapH = rowsN * step, mapW = cols * step;
+  const project = ({ x0, y0, step, dot, dlon, top }) => [
+    lon => x0 + ((lon + 180) / dlon - 0.5) * step + dot / 2,
+    lat => y0 + ((top - lat) / dlon - 0.5) * step + dot / 2,
+  ];
+  const drift = width => live ? `<animateTransform attributeName="transform" type="translate" from="0 0" to="${-width} 0" dur="86400s" repeatCount="indefinite"/>` : '';
+  const appear = (begin, dur = 1.1) => `<animate attributeName="opacity" values="0;1" keySplines="${EASE}" calcMode="spline" begin="${s2(begin)}" dur="${dur}s" fill="freeze"/>`;
+
+  function skyLine(frame) {
+    const { y0, step, rowsN, cols, reach, sweep } = frame, [X, Y] = project(frame);
+    const sun = subsolar(sunAt), rad = Math.PI / 180, dec = Math.abs(sun.lat) < 0.1 ? 0.1 : sun.lat;
     const curve = [];
-    for (let lon = -210; lon <= (live ? 570 : 210); lon += 2) {
+    for (let lon = -204; lon <= (live ? 564 : 204); lon += 2) {
       const lat = Math.atan(-Math.cos((lon - sun.lon) * rad) / Math.tan(dec * rad)) / rad;
-      curve.push([X(lon), Y(lat)]);
+      curve.push(`${X(lon).toFixed(1)},${Y(lat).toFixed(1)}`);
     }
-    const edge = dec < 0 ? y0 - 60 : y0 + mapH + 60;
-    const pts = curve.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
-    const layers = 8, spread = 20, shade = 1 - Math.pow(0.5, 1 / layers), side = dec < 0 ? 1 : -1;
-    const dusk = Array.from({ length: layers }, (_, k) => {
-      const d = side * spread * ((2 * k) / (layers - 1) - 1);
-      const edgePts = curve.map(([px, py], i) => {
-        const [ax, ay] = curve[Math.max(0, i - 1)], [bx, by] = curve[Math.min(curve.length - 1, i + 1)];
-        const len = Math.hypot(bx - ax, by - ay) || 1;
-        return `${(px - ((by - ay) / len) * d).toFixed(1)},${(py + ((bx - ax) / len) * d).toFixed(1)}`;
-      });
-      return `<polygon points="${curve[0][0].toFixed(1)},${edge} ${edgePts.join(' ')} ${curve[curve.length - 1][0].toFixed(1)},${edge}" fill-opacity="${shade.toFixed(4)}"/>`;
-    }).join('');
-    const fade = to => `<animate attributeName="opacity" values="0;${to}" keySplines="0.25 0.1 0.25 1" calcMode="spline" begin="${s2(begin)}" dur="1.2s" fill="freeze"/>`;
-    const sx = X(sun.lon), sy = Y(sun.lat), sunIn = sy > y0 && sy < y0 + mapH;
-    const when = sunAt.toISOString().slice(11, 16), right = x0 + mapW - 8, ty = y0 + mapH - 2, tw = 7.2;
-    const drift = live ? `<animateTransform attributeName="transform" type="translate" from="0 0" to="${-mapW} 0" dur="86400s" repeatCount="indefinite"/>` : '';
-    const suns = sunIn ? (live ? [sx, sx + mapW] : [sx]) : [];
-    const label = live
-      ? `<g opacity="0">${fade(1)}<text x="${(right - 27 * tw).toFixed(1)}" y="${ty}" class="t">day / night at</text>${clock(right - 12 * tw, ty, 12, 't', true, 0)}<text x="${right}" y="${ty}" text-anchor="end" class="t">UTC</text></g>`
-      : `<text x="${right}" y="${ty}" text-anchor="end" class="t" opacity="0">${fade(1)}day / night at ${when} UTC</text>`;
-    const landPath = cells.map(([c, r]) => `M${x0 + c * step} ${y0 + r * step}h${dot}v${dot}h-${dot}z`).join('');
-    const stops = `<stop offset="0" stop-color="${C.bg}"/><stop offset=".3" stop-color="${C.bg}" stop-opacity=".84"/><stop offset=".65" stop-color="${C.bg}" stop-opacity=".28"/><stop offset="1" stop-color="${C.bg}" stop-opacity="0"/>`;
-    const grad = (id, x1, y1, x2, y2) => `<linearGradient id="${id}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops}</linearGradient>`;
-    const fx = 110, fy = 80, bx = x0 - 8, by = y0 - 8, bw = mapW + 16, bh = mapH + 16;
-    const strip = (x, y, w, h, id) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${id})"/>`;
-    const under = `<defs>${grad('eL', 0, 0, 1, 0)}${grad('eR', 1, 0, 0, 0)}${grad('eT', 0, 0, 0, 1)}${grad('eB', 0, 1, 0, 0)}
-<clipPath id="mapclip"><rect x="${bx + 1}" y="${by + 1}" width="${bw - 2}" height="${bh - 2}"/></clipPath>
-<clipPath id="landclip"><path d="${landPath}"/></clipPath></defs>
-<g opacity="0">${fade(1)}<g clip-path="url(#mapclip)"><g>${drift}<g id="dusk" fill="#000">${dusk}</g><polyline points="${pts}" fill="none" stroke="${C.soft}" stroke-width="1.2" stroke-dasharray="3 4" stroke-opacity=".5"/></g></g>
-${strip(bx, by, fx, bh, 'eL')}${strip(bx + bw - fx, by, fx, bh, 'eR')}${strip(bx, by, bw, fy, 'eT')}${strip(bx, by + bh - fy, bw, fy, 'eB')}</g>\n`;
-    const over = `<g opacity="0">${fade(1)}<g clip-path="url(#landclip)"><g>${drift}<use href="#dusk"/></g></g>
-<g clip-path="url(#mapclip)"><g>${drift}${suns.map(cx => `<circle cx="${cx.toFixed(1)}" cy="${sy.toFixed(1)}" r="22" fill="url(#sun)"/><circle cx="${cx.toFixed(1)}" cy="${sy.toFixed(1)}" r="4" fill="${C.soft}"/>`).join('')}</g></g></g>
-${label}\n`;
-    return { under, over };
+    const h = rowsN * step, y1 = y0 - 4, y2 = y0 + h + 4;
+    const stop = (o, a) => `<stop offset="${o}" stop-color="${C.soft}" stop-opacity="${a}"/>`;
+    return `<linearGradient id="dusk" gradientUnits="userSpaceOnUse" x1="0" y1="${y1}" x2="0" y2="${y2}">${stop(0, 0)}${stop(0.12, 0.42)}${stop(0.8, 0.42)}${stop(1, 0)}</linearGradient>
+<clipPath id="sweep"><rect x="1" y="${y1}" height="${h + 8}" width="0"><animate attributeName="width" values="0;${W - 2}" begin="${s2(reach(X0) + 0.35)}" dur="${sweep + 0.15}s" fill="freeze"/></rect></clipPath>
+<g clip-path="url(#sweep)"><g>${drift(cols * step)}<polyline points="${curve.join(' ')}" fill="none" stroke="url(#dusk)" stroke-width="1.1" stroke-dasharray="2 5" stroke-linecap="round"/></g></g>\n`;
+  }
+
+  function skySun(frame) {
+    const { x0, y0, step, rowsN, cols, reach, sweep } = frame, [X, Y] = project(frame);
+    const sun = subsolar(sunAt), mapW = cols * step, h = rowsN * step, sx = X(sun.lon), sy = Y(sun.lat).toFixed(1);
+    const disc = (cx, begin) => `<g opacity="0">${appear(begin)}<circle cx="${cx.toFixed(1)}" cy="${sy}" r="30" fill="url(#sun)"/><circle cx="${cx.toFixed(1)}" cy="${sy}" r="3.6" fill="${C.soft}"/></g>`;
+    const right = x0 + mapW - 8, ty = y0 + h - 2, tw = 7.2, label = appear(reach(x0 + mapW) + 0.1);
+    const text = live
+      ? `<text x="${(right - 27 * tw).toFixed(1)}" y="${ty}" class="t">day / night at</text>${clock(right - 12 * tw, ty, 12, 't', true, 0)}<text x="${right}" y="${ty}" text-anchor="end" class="t">UTC</text>`
+      : `<text x="${right}" y="${ty}" text-anchor="end" class="t">day / night at ${sunAt.toISOString().slice(11, 16)} UTC</text>`;
+    return `<clipPath id="sky"><rect x="1" y="${y0 - 8}" width="${W - 2}" height="${h + 16}"/></clipPath>
+<g clip-path="url(#sky)"><g>${drift(mapW)}${disc(sx, reach(sx) + 0.4)}${live ? disc(sx + mapW, reach(x0 + mapW)) : ''}</g></g>
+<g opacity="0">${label}${text}</g>\n`;
   }
 
   function homeMarker({ x0, y0, step, dot, dlon, top, begin }) {
@@ -328,7 +358,13 @@ ${label}\n`;
 
   const H = Math.round(y - 4);
   const mid = (H + 36) / 2;
-  const crtAnim = crt ? `<animateTransform attributeName="transform" type="scale" values="1 0.004;1 0.004;1 1" keyTimes="0;0.35;1" dur="0.9s" fill="freeze"/>` : '';
+  const cx = W / 2, sh = H - 37;
+  const beam = (attrs, scale, scaleTimes, scaleBegin, scaleDur, light, lightTimes, lightDur) => `<g opacity="0"><animate attributeName="opacity" values="${light}" keyTimes="${lightTimes}" keySplines="${lightTimes.split(';').slice(1).map(() => '0.4 0 0.3 1').join(';')}" calcMode="spline" begin="${s2(scaleBegin)}" dur="${s2(lightDur)}" fill="freeze"/><g transform="translate(${cx} ${mid})"><ellipse ${attrs}><animateTransform attributeName="transform" type="scale" values="${scale}" keyTimes="${scaleTimes}" keySplines="${scaleTimes.split(';').slice(1).map(() => '0.3 0 0.15 1').join(';')}" calcMode="spline" begin="${s2(scaleBegin)}" dur="${s2(scaleDur)}" fill="freeze"/></ellipse></g></g>`;
+  const powerOn = crt ? `<g clip-path="url(#screen)">
+${beam(`rx="${W * 0.62}" ry="${sh * 0.72}" fill="url(#bloom)"`, '0.05 0.01;0.8 0.02;1 1', '0;0.3;1', 0.1, 1.5, '0;0.5;0.34;0', '0;0.28;0.55;1', 2.1)}
+${beam(`rx="${W * 0.56}" ry="7" fill="url(#beam)"`, '0.01 0.5;1 1;1 0.4', '0;0.5;1', 0.05, 0.95, '0;1;0.9;0', '0;0.2;0.5;1', 1.15)}
+</g>` : '';
+  const settle = crt ? `<animate attributeName="opacity" values="0;1" keySplines="${EASE}" calcMode="spline" begin="0.6s" dur="1.6s" fill="freeze"/>` : '';
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="vitor@vtzr terminal">
 <style>
@@ -340,9 +376,14 @@ text { font-family: 'JBM', ui-monospace, Menlo, Consolas, monospace; font-size: 
 .t { fill: ${C.dim}; font-size: 12px; } .g { fill: ${C.amber}; font-size: 9px; } .w { fill: ${C.amber}; font-size: 10px; } .me { fill: ${C.soft}; font-size: 12px; font-weight: 700; } .loc { fill: ${C.dim}; font-size: 10px; }
 </style>
 <defs>
-<radialGradient id="glow" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="${C.amber}" stop-opacity=".07"/><stop offset="1" stop-color="${C.amber}" stop-opacity="0"/></radialGradient>
-<radialGradient id="sun"><stop offset="0" stop-color="${C.soft}" stop-opacity=".55"/><stop offset="1" stop-color="${C.soft}" stop-opacity="0"/></radialGradient>
-<pattern id="scan" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="2" fill="#000" opacity=".22"/></pattern>
+<radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(${cx} ${mid}) scale(${W * 0.62} ${sh * 0.68})">${falloff(C.amber, 0.11)}</radialGradient>
+<radialGradient id="vignette" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(${cx} ${mid}) scale(${W * 0.72} ${sh * 0.74})">${Array.from({ length: 11 }, (_, i) => `<stop offset="${(0.45 + i * 0.055).toFixed(3)}" stop-color="#000" stop-opacity="${(0.5 * Math.pow(i / 10, 2)).toFixed(4)}"/>`).join('')}</radialGradient>
+<radialGradient id="sun">${falloff(C.amber, 0.5, C.soft)}</radialGradient>
+<radialGradient id="bloom">${falloff(C.amber, 0.55, C.soft)}</radialGradient>
+<radialGradient id="beam">${falloff(C.amber, 1, '#FFF3D6')}</radialGradient>
+<linearGradient id="scan" gradientUnits="userSpaceOnUse" x1="0" y1="37" x2="0" y2="41" spreadMethod="repeat"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset=".5" stop-color="#000" stop-opacity=".2"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>
+<pattern id="grain" width="128" height="128" patternUnits="userSpaceOnUse"><image width="128" height="128" href="data:image/png;base64,${grain()}"/></pattern>
+<clipPath id="screen"><path d="M1 37 H${W - 1} V${H - 12.5} A11.5 11.5 0 0 1 ${W - 12.5} ${H - 1} H12.5 A11.5 11.5 0 0 1 1 ${H - 12.5} Z"/></clipPath>
 </defs>
 <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="12" fill="${C.bg}" stroke="${C.border}"/>
 <path d="M12.5 0.5 H${W - 12.5} A12 12 0 0 1 ${W - 0.5} 12.5 V36 H0.5 V12.5 A12 12 0 0 1 12.5 0.5 Z" fill="${C.bar}"/>
@@ -350,13 +391,11 @@ text { font-family: 'JBM', ui-monospace, Menlo, Consolas, monospace; font-size: 
 <circle cx="22" cy="18" r="5.5" fill="none" stroke="${C.dim}"/><circle cx="40" cy="18" r="5.5" fill="none" stroke="${C.dim}"/><circle cx="58" cy="18" r="5.5" fill="none" stroke="${C.dim}"/>
 <text x="${W / 2}" y="22" text-anchor="middle" class="t">vitor@vtzr: ~ — bash</text>
 ${syncedAt ? `<text x="${W - 20}" y="22" text-anchor="end" class="t">synced ${esc(syncedAt)}</text>` : ''}
-<g transform="translate(0 ${mid})"><g>${crtAnim}<g transform="translate(0 ${-mid})">
-${crt ? `<rect x="1" y="37" width="${W - 2}" height="${H - 38}" fill="${C.soft}" opacity="0"><animate attributeName="opacity" values="0;0.9;0" keyTimes="0;0.4;1" dur="0.9s" fill="freeze"/></rect>` : ''}
+<g clip-path="url(#screen)"><g${crt ? ' opacity="0"' : ''}>${settle}<rect x="1" y="37" width="${W - 2}" height="${sh}" fill="url(#glow)"/><rect x="1" y="37" width="${W - 2}" height="${sh}" fill="url(#grain)"/></g></g>
 ${body}
 ${cursor}
-</g></g></g>
-<rect x="1" y="37" width="${W - 2}" height="${H - 38}" rx="11" fill="url(#glow)"/>
-<rect x="1" y="37" width="${W - 2}" height="${H - 38}" fill="url(#scan)" opacity=".5"/>
+<g clip-path="url(#screen)"><g${crt ? ' opacity="0"' : ''}>${settle}<rect x="1" y="37" width="${W - 2}" height="${sh}" fill="url(#scan)"/><rect x="1" y="37" width="${W - 2}" height="${sh}" fill="url(#vignette)"/></g></g>
+${powerOn}
 </svg>
 `;
 }
