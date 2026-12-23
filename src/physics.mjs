@@ -143,4 +143,4 @@ export function orbitSpeed(ms) {
   const e = A.BaryState(A.Body.Earth, time(ms)), s = A.BaryState(A.Body.Sun, time(ms));
   return (Math.hypot(e.vx - s.vx, e.vy - s.vy, e.vz - s.vz) * K.au) / K.day;
 }
-export const spinSpeed = lat => K.omega * K.earthA * spheroid(lat)[0];
+export const spinSpeed = (lat, alt = 0) => K.omega * (K.earthA * spheroid(lat)[0] + alt * Math.cos(lat * RAD));

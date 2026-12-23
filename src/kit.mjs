@@ -117,7 +117,7 @@ export function stage({ W, H, fs = 14, title, corner = '', still = false, now = 
 export const profile = {
   since: 2022,
   first: '2022-06-21T01:16:42Z',
-  home: { lat: -23.55, lon: -46.63, label: 'brasil / sp', zone: 'America/Sao_Paulo' },
+  home: { lat: -23.55, lon: -46.63, alt: 0.76, label: 'brasil / sp', zone: 'America/Sao_Paulo' },
 };
 
 export function zoneOffset(now, timeZone) {

@@ -249,7 +249,7 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
 
   const STARS = NEAR.map(([far, speed, name]) => [arrival({ ly: far, speed }, first), name]);
   const ahead = STARS.find(k => k[0] > ly) ?? [ly * 1.3, ''], behind = STARS.filter(k => k[0] <= ly).pop(), day = d => new Date(first.getTime() + d * YEAR);
-  const x0 = narrow ? 30 : 46, xm = narrow ? 58 : 98, xs = narrow ? 90 : 156, xz = narrow ? 114 : 200, x1 = W - (narrow ? 28 : 44), scale = (x1 - xz) / (ahead[0] * 1.07), px = d => xz + d * scale, midY = narrow ? 708 : 506, amp = narrow ? 20 : 25, headY = narrow ? 654 : 452;
+  const x0 = narrow ? 30 : 46, xm = narrow ? 66 : 98, xs = narrow ? 115 : 160, xz = narrow ? 139 : 204, x1 = W - (narrow ? 28 : 44), scale = (x1 - xz) / (ahead[0] * 1.07), px = d => xz + d * scale, midY = narrow ? 708 : 506, amp = narrow ? 20 : 25, headY = narrow ? 654 : 452;
   const weeks = stats.signal?.weeks ?? days.reduce((a, v, i) => { a[Math.floor(i / 7)] = (a[Math.floor(i / 7)] ?? 0) + v; return a; }, []), loud = Math.max(1, ...weeks), frontX = px(ly);
   const wave = weeks.map((v, i) => [px(Math.max(0.012, stats.signal ? ly - (i * 7 + 3.5) / 365.25 : ((weeks.length - i) * 7) / 365.25)), v]).filter(k => k[1]).map(([x, v]) => { const h = 2 + (amp - 2) * (v / loud) ** 0.45; return `M${n1(x)} ${n1(midY - h)}v${n1(h * 2)}`; }).join('');
   const travel = cue.far, TRIP = 2.8, glideX = Array.from({ length: 25 }, (_, i) => { const u = i / 24; return u * u * (3 - 2 * u); });
@@ -258,16 +258,17 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
   S.def(`<clipPath id="${sweepId}"><rect x="${x0 - 4}" y="${midY - amp - 4}" height="${amp * 2 + 8}" width="0">${S.anim('width', glideX.map(v => n1(v * (frontX - x0) + 5)), { t: travel, dur: TRIP })}</rect></clipPath>`);
   if (!still) S.def(`<clipPath id="${pulseId}"><rect y="${midY - amp - 4}" height="${amp * 2 + 8}" width="${narrow ? 26 : 46}" x="-80">${S.anim('x', [x0 - 50, frontX, frontX].map(n1), { t: travel + TRIP + 0.6, dur: EVERY, keys: [0, 0.62, 1], repeat: true })}</rect></clipPath>`);
   const starDot = (d, size, bright) => `<circle cx="${n1(px(d))}" cy="${midY}" r="${size * 4.5}" fill="url(#spark)" fill-opacity="${bright}"/><circle cx="${n1(px(d))}" cy="${midY}" r="${size}" fill="${C.hot}" fill-opacity="${n3(0.45 + bright * 0.55)}"/>`;
-  const rule = Array.from({ length: Math.floor(ahead[0] * 1.07) }, (_, i) => `<path d="M${n1(px(i + 1))} ${midY - 3}v6" stroke="${C.dim}" stroke-opacity=".8"/>` + (narrow && i ? '' : S.text(px(i + 1), midY - amp - 7, i ? i + 1 : `1 light year`, 'n', ' text-anchor="middle"'))).filter((_, i) => Math.abs(px(i + 1) - frontX) > (narrow ? 60 : 72)).join('');
+  const rule = Array.from({ length: Math.floor(ahead[0] * 1.07) }, (_, i) => `<path d="M${n1(px(i + 1))} ${midY - 3}v6" stroke="${C.dim}" stroke-opacity=".8"/>` + (narrow && i ? '' : S.text(px(i + 1), midY - amp - 7, i ? i + 1 : narrow ? '1 ly' : '1 light year', 'n', ' text-anchor="middle"'))).filter((_, i) => Math.abs(px(i + 1) - frontX) > (narrow ? 60 : 72)).join('');
   const hit = d => { const at = reachAt(d); return `<circle cx="${n1(px(d))}" cy="${midY}" r="4" fill="none" stroke="${C.hot}" stroke-width="1.5" opacity="0">${S.anim('r', [3, 26], { t: at, dur: 1.5, ease: OUT })}${S.anim('opacity', [1, 0], { t: at, dur: 1.5 })}</circle>`; };
-  const passed = behind ? S.appear(travel - 0.4, starDot(behind[0], 2.4, 0.35), 0.6) + S.appear(reachAt(behind[0]), starDot(behind[0], 2.8, 1) + S.text(px(behind[0]) + 3, midY + amp + 17, `<tspan class="s">${behind[1]}</tspan>  reached ${month(day(behind[0]))}`, 'n', ' text-anchor="end"'), 0.6) + hit(behind[0]) : '';
+  const passed = behind ? S.appear(travel - 0.4, starDot(behind[0], 2.4, 0.35), 0.6) + S.appear(reachAt(behind[0]), starDot(behind[0], 2.8, 1) + S.text(px(behind[0]) + 3, midY + amp + 17, `<tspan class="s">${behind[1]}</tspan>  ${narrow ? '' : 'reached '}${month(day(behind[0]))}`, 'n', ' text-anchor="end"'), 0.6) + hit(behind[0]) : '';
   const eta = S.appear(travel + 0.2, starDot(ahead[0], 2.4, 0.4) + S.text(Math.min(W - 16, px(ahead[0]) + (narrow ? 20 : 48)), midY + amp + 17, narrow ? ahead[1] : `next, ${ahead[1]}  ${month(day(ahead[0]))}`, 'n', ' text-anchor="end"'), 0.8);
   const nose = `<g opacity="0">${S.fade(travel, 0.3)}<g transform="translate(${still ? n1(frontX) : x0} ${midY})">${still ? '' : S.move('translate', glideX.map(v => `${n1(x0 + v * (frontX - x0))} ${midY}`), { t: travel, dur: TRIP })}<circle r="${narrow ? 11 : 14}" fill="url(#spark)"/><path d="M0 ${-amp - 1}V${amp + 1}" stroke="${C.hot}" stroke-width="1.6"/><circle r="3" fill="${C.hot}"/>${S.appear(travel + 1.15, S.text(0, -amp - 7, 'hello world', 'tag h', ' text-anchor="middle"'), 0.4)}</g></g>`;
   const stop = (x, body, name, far) => S.appear(travel - 0.5, `<g transform="translate(${x} ${midY})">${body}</g>${S.text(x, midY + amp + 17, name, 'n', ' text-anchor="middle"')}${far ? S.text(x, midY - amp - 7, far, 'n', ' text-anchor="middle"') : ''}`, 0.7);
+  const gap = distances(now.getTime()), tenths = Math.round((gap.sun / K.c) * 10);
   const im = narrow ? 6.5 : 9.5, is = narrow ? 8 : 12.5;
   const terra = stop(x0, `<circle r="${narrow ? 8 : 10}" fill="${C.bg}"/><circle r="${narrow ? 5.5 : 7}" fill="none" stroke="${C.soft}" stroke-width="1.4"/><circle r="${narrow ? 2.4 : 3}" fill="${C.hot}"/>`, 'me')
-    + stop(xm, `<circle r="${im + 3}" fill="${C.bg}"/>${image(moonIcon, im)}`, 'moon', `${Math.round(moon.km / K.c)} s`)
-    + stop(xs, `<circle r="${n1(is * 2.3)}" fill="url(#corona)" fill-opacity=".7"/>${image(sunSkin, is)}`, 'sun', `${Math.round(sun.km / K.c / 60)} min`)
+    + stop(xm, `<circle r="${im + 3}" fill="${C.bg}"/>${image(moonIcon, im)}`, 'moon', `${(gap.moon / K.c).toFixed(3)} s`)
+    + stop(xs, `<circle r="${n1(is * 2.3)}" fill="url(#corona)" fill-opacity=".7"/>${image(sunSkin, is)}`, 'sun', `${Math.floor(tenths / 600)}m ${((tenths % 600) / 10).toFixed(1)}s`)
     + S.appear(travel - 0.5, `<path d="M${xz - (narrow ? 9 : 17)} ${midY + 5}l4-10m2 10l4-10" stroke="${C.dim}" stroke-width="1.2" fill="none"/>`, 0.7);
   const line = S.appear(travel - 0.5, `<path d="M${x0 + 8} ${midY}H${n1(x1)}" class="o"/>`, 0.8);
 
@@ -281,7 +282,7 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
     dx += dw;
     if (k && k % 3 === 0) { odo += S.text(dx - dw * 0.1, headY, ',', 'm'); dx += dw * 0.8; }
   }
-  const reading = S.appear(travel - 0.3, `<g clip-path="url(#${rowId})">${odo}</g>` + S.text(dx + dw * 0.8, headY, `km${narrow ? '' : ' from home'}`, 'd') + S.text(W - (narrow ? 26 : 38), headY, `<tspan class="h b">${ly.toFixed(2)}</tspan><tspan class="d"> ${narrow ? 'ly' : 'light years'}</tspan>`, '', ' text-anchor="end"'), 0.8);
+  const reading = S.appear(travel - 0.3, `<g clip-path="url(#${rowId})">${odo}</g>` + S.text(dx + dw * 0.8, headY, `km${narrow ? '' : ' from home'}`, 'd') + S.text(W - (narrow ? 26 : 38), headY, `<tspan class="h b">${ly.toFixed(3)}</tspan><tspan class="d"> ${narrow ? 'ly' : 'light years'}</tspan>`, '', ' text-anchor="end"'), 0.8);
   const strip = `${S.appear(travel - 0.6, `<path d="M12 ${headY - (narrow ? 24 : 27)}H${W - 12}" stroke="${C.line}"/>`)}${reading}${line}${rule ? S.appear(travel - 0.2, rule, 0.9) : ''}${eta}${terra}<g clip-path="url(#${sweepId})"><path class="v" d="${wave}"/></g>${still ? '' : `<g clip-path="url(#${pulseId})"><path class="v" style="stroke:${C.hot}" d="${wave}"/><path d="M${x0} ${midY}H${n1(frontX)}" stroke="${C.hot}" stroke-width="1.6"/></g>`}${passed}${nose}`;
 
   const F = narrow ? 346 : 415, frame = narrow ? [10, 38, 400, G.y + R * 1.24 - 38] : [468, 38, 484, G.y + R * 1.24 - 38], ofDate = starsOf(epoch), bandId = S.id('c'), tilt = Math.abs(k0), hemi = -Math.sign(TILT), top = (F * q0) / tilt, cone = d => top * (Math.tan((45 + Math.abs(TILT) / 2) * RAD) / Math.tan((45 + (hemi * d) / 2) * RAD)) ** tilt;
@@ -319,7 +320,7 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
       return `${order.map((v, i) => `<tspan x="0" y="${n1(i * hs * 2)}">${v}</tspan>`).join('')}<animateTransform attributeName="transform" type="translate" values="${order.map((_, i) => `0 ${n1(-i * hs * 2)}`).join(';')}" calcMode="discrete" dur="${period.toFixed(5)}s" begin="-${gone.toFixed(5)}s" repeatCount="indefinite"/>`;
     }];
   };
-  const turning = `${num(spinSpeed(home.lat) * 3600)}`, rate = k => (soon[k] - later[k]) / 120;
+  const turning = (spinSpeed(home.lat, home.alt) * 3600).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }), rate = k => (soon[k] - later[k]) / 120;
   const legend = `<g transform="translate(${G.x} ${G.y})">` + S.appear(cue.pin + 0.5, engrave([['spin ', 's'], ['ω r cos φ ', 'd'], [turning, 'h'], [' km/h', 'd']], -45, false), 0.9) + S.appear(cue.light + 2, engrave([['orbit ', 's'], ['√(GM(2/r−1/a)) ', 'd'], [orbitSpeed(epoch).toFixed(2), 'h'], [' km/s', 'd']], 45, false), 0.9)
     + S.appear(cue.light + 1.2, engrave([['sun ', 's'], ticker(near.sun, rate('sun')), [' km', 'd']], 225, true), 0.9) + S.appear(cue.light + 1.6, engrave([['moon ', 's'], ticker(near.moon, rate('moon')), [' km', 'd']], 135, true), 0.9) + '</g>';
 
