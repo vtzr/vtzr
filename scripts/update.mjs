@@ -64,21 +64,28 @@ const gitAuthEnv = {
   GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${TOKEN}`).toString('base64')}`,
 };
 
-function countLines(repos) {
+function measure(full, dir) {
+  const clone = env => execFileSync('git', ['clone', '--quiet', '--depth', '1', `https://github.com/${full}.git`, dir], { stdio: 'ignore', env });
+  try { clone(gitAuthEnv); } catch { rmSync(dir, { recursive: true, force: true }); clone({ ...process.env, GIT_TERMINAL_PROMPT: '0' }); }
+  const out = execFileSync('cloc', ['.', '--json', '--quiet', `--exclude-lang=${EXCLUDE_LANGS}`, `--exclude-dir=${EXCLUDE_DIRS}`, '--not-match-f=(package-lock|yarn\\.lock|pnpm-lock|\\.min\\.)'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return out.trim() ? JSON.parse(out).SUM?.code ?? 0 : 0;
+}
+
+async function countLines(repos) {
   const work = mkdtempSync(join(tmpdir(), 'loc-'));
   let total = 0, skipped = 0;
   for (const full of repos) {
     const dir = join(work, full.replace('/', '__'));
-    try {
-      const clone = env => execFileSync('git', ['clone', '--quiet', '--depth', '1', `https://github.com/${full}.git`, dir], { stdio: 'ignore', env });
-      try { clone(gitAuthEnv); } catch { rmSync(dir, { recursive: true, force: true }); clone({ ...process.env, GIT_TERMINAL_PROMPT: '0' }); }
-      const out = execFileSync('cloc', ['.', '--json', '--quiet', `--exclude-lang=${EXCLUDE_LANGS}`, `--exclude-dir=${EXCLUDE_DIRS}`, '--not-match-f=(package-lock|yarn\\.lock|pnpm-lock|\\.min\\.)'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-      const code = out.trim() ? JSON.parse(out).SUM?.code ?? 0 : 0;
-      total += code;
-    } catch (e) {
-      skipped++;
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      try {
+        total += measure(full, dir);
+        break;
+      } catch {
+        if (attempt === 4) skipped++;
+        else await new Promise(r => setTimeout(r, attempt * 4000));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     }
   }
   console.log(`repositories: ${repos.length}, skipped: ${skipped}`);
@@ -115,7 +122,7 @@ let stats;
 if (full) {
   stats = {
     commits: await totalCommits(),
-    loc: countLines(await ownRepos()),
+    loc: await countLines(await ownRepos()),
     heatmap: await contributionWeeks(),
     signal: await signal(now),
     updatedAt: now.toISOString(),
