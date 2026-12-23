@@ -2,7 +2,7 @@ name: update terminal
 
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '23 */3 * * *'
   workflow_dispatch:
     inputs:
       full:
