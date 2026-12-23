@@ -82,7 +82,7 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), { R } = G, home = profile.home;
   const TURN = 40, SHEET = 48, spinAt = cue.spin + 0.4, epoch = now.getTime() + (still ? 0 : spinAt * 1000);
   const smooth = (a, b, v) => { const x = clamp((v - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
-  const TILT = 14, cam = camera(TILT), { k: k0, q: q0, look: toView } = cam, tall = outline(TILT), flat = R * tall;
+  const TILT = 5, cam = camera(TILT), { k: k0, q: q0, look: toView } = cam, tall = outline(TILT), flat = R * tall;
   const sun = sunAt(epoch), noonGap = wrap(home.lon - sun.lon), side = noonGap >= 0 ? -1 : 1, sunSide = side * clamp(Math.abs(noonGap), 58, 122), lon0 = sun.lon - sunSide;
   const cell = 360 / SHEET, pace = 360 / TURN, lead = (Math.ceil((sunSide + 10) / cell) * cell) - sunSide, RAMP = (2 * lead) / pace, loopAt = spinAt + RAMP, creep = TURN / 240;
   const swell = Array.from({ length: 9 }, (_, i) => (i / 8) ** 2 * lead), laps = Array.from({ length: 73 }, (_, i) => lead + i * 5);
@@ -115,7 +115,7 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
   };
   const dots = pts => pts.map(([lat, lon]) => { const [x, y] = local(lat, lon); return `M${n1(x)} ${n1(y)}h0`; }).join('');
 
-  const step = narrow ? 4 : 3, size = narrow ? 2.9 : 3.3, LIFTS = [-0.75, 0, 0.75], land = [], depth = lat => (90 - lat) / 180;
+  const step = narrow ? 4 : 3, size = narrow ? 2.9 : 3.3, LIFTS = [-0.8, -0.4, 0, 0.4, 0.8], land = [], depth = lat => (90 - lat) / 180;
   let ground = '', mesh = '';
   for (let lat = 87; lat >= -87; lat -= step) {
     const count = Math.max(6, Math.round((360 / step) * Math.cos(lat * RAD))), pts = [];
@@ -130,7 +130,7 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
     }
     const parallel = Math.abs(lat) <= 75 && lat % (narrow ? 20 : 15) === 0, dense = Math.round((narrow ? 90 : 120) * Math.cos(lat * RAD));
     const net = parallel ? Array.from({ length: dense }, (_, i) => [lat, (i * 360) / dense]) : Math.abs(lat) < 76 ? Array.from({ length: 12 }, (_, i) => [lat, i * 30]) : [];
-    if (net.length) mesh += S.appear(cue.sphere + depth(lat) * 0.55, ring(lat, `<path class="g" d="${dots(net)}"/>`), 0.5);
+    if (net.length) mesh += S.appear(cue.sphere + depth(lat) * 0.55, [-0.4, 0, 0.4].map(lift => ring(lat, `<path class="g" d="${dots(net)}"/>`, { lift })).join(''), 0.5);
   }
 
   const res = narrow ? 240 : 340, sphere = (n, fn, normal = (x, y) => [x, y, Math.sqrt(Math.max(0, 1 - x * x - y * y))]) => png(n, n, (px, py) => {
@@ -203,9 +203,11 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
   const copper = lunarShadow(epoch), discId = S.id('c'); S.def(`<clipPath id="${discId}"><circle r="${n1(mr)}"/></clipPath>`);
   const phases = flipbook(30, a => image(moonSkin(a, still ? 96 : 44, true), mr));
   const [moonBack, moonFront] = orbiter(moonLook, MOON, mr, `<circle r="${n1(mr * 2.4)}" fill="url(#moonlight)"/><g clip-path="url(#${discId})">${phases}${copper ? `<circle r="${n1(mr)}" fill="#5B1E08" opacity="${n3(copper * 0.85)}"/>` : ''}</g>`, 'moon', cue.light + 1.1, 1.1, sunLook, SUN, sr);
-  const trackOf = (dec, far, from, to) => `<polyline class="o" points="${Array.from({ length: 61 }, (_, i) => spotOf(toView(dec, from + ((to - from) * i) / 60), far).replace(' ', ',')).join(' ')}"/>`;
-  const turnAt = Math.acos(clamp(-Math.tan(moon.dec * RAD) * (k0 / q0), -1, 1)) / RAD;
-  const trackBack = S.appear(cue.light + 1.1, trackOf(moon.dec, MOON, turnAt, 360 - turnAt), 1.2), trackFront = S.appear(cue.light + 1.1, trackOf(moon.dec, MOON, -turnAt, turnAt), 1.2);
+  const trackOf = (dec, far, at, cls) => {
+    const half = Math.acos(clamp(-Math.tan(dec * RAD) * (k0 / q0), -1, 1)) / RAD;
+    return [[half, 360 - half], [-half, half]].map(([from, to]) => S.appear(at, `<polyline class="${cls}" points="${Array.from({ length: 61 }, (_, i) => spotOf(toView(dec, from + ((to - from) * i) / 60), far).replace(' ', ',')).join(' ')}"/>`, 1.2));
+  };
+  const [moonTrackBack, moonTrackFront] = trackOf(moon.dec, MOON, cue.light + 1.1, 'o'), [sunTrackBack, sunTrackFront] = trackOf(sun.dec, SUN, cue.light, 'o y');
 
   const veils = Array.from({ length: 12 }, (_, i) => 1 - i / 12), cast = solarShadow(epoch);
   const umbra = !cast.active ? '' : veils.map((level, index) => {
@@ -322,10 +324,10 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
     + S.appear(cue.light + 1.2, engrave([['sun ', 's'], ticker(near.sun, rate('sun')), [' km', 'd']], 225, true), 0.9) + S.appear(cue.light + 1.6, engrave([['moon ', 's'], ticker(near.moon, rate('moon')), [' km', 'd']], 135, true), 0.9) + '</g>';
 
   S.def(`<radialGradient id="spark">${falloff(C.amber, 0.75, C.soft)}</radialGradient><radialGradient id="corona">${falloff(C.amber, 0.62, C.soft)}</radialGradient><radialGradient id="moonlight">${falloff(C.soft, 0.16)}</radialGradient><radialGradient id="air"><stop offset=".74" stop-color="${C.amber}" stop-opacity=".34"/><stop offset=".86" stop-color="${C.amber}" stop-opacity=".1"/><stop offset="1" stop-color="${C.amber}" stop-opacity="0"/></radialGradient><clipPath id="disc"><ellipse rx="${R}" ry="${n1(flat)}"/></clipPath>`);
-  S.css(`.hud{font-size:${hs}px}.m{font-size:${size0}px;font-weight:700;fill:${C.hot}}.n{font-size:${narrow ? 9.5 : 11}px;fill:${C.dim}}.v{fill:none;stroke:${C.amber};stroke-width:${narrow ? 1.5 : 2.4};stroke-linecap:round}.w{fill:${C.soft}}.tag{font-size:${narrow ? 9.5 : 10.5}px;fill:${C.soft}}.tag.h{fill:${C.hot}}.l{stroke:#FFBE2E;stroke-width:${size};stroke-linecap:round}.x{stroke:${C.hot};stroke-width:${n1(size + 0.5)};stroke-linecap:round}.g{stroke:${C.dim};stroke-opacity:.75;stroke-width:2;stroke-linecap:round}.o{fill:none;stroke:${C.dim};stroke-opacity:.75;stroke-width:1;stroke-dasharray:.1 5;stroke-linecap:round}`);
+  S.css(`.hud{font-size:${hs}px}.m{font-size:${size0}px;font-weight:700;fill:${C.hot}}.n{font-size:${narrow ? 9.5 : 11}px;fill:${C.dim}}.v{fill:none;stroke:${C.amber};stroke-width:${narrow ? 1.5 : 2.4};stroke-linecap:round}.w{fill:${C.soft}}.tag{font-size:${narrow ? 9.5 : 10.5}px;fill:${C.soft}}.tag.h{fill:${C.hot}}.l{stroke:#FFBE2E;stroke-width:${size};stroke-linecap:round}.x{stroke:${C.hot};stroke-width:${n1(size + 0.5)};stroke-linecap:round}.g{stroke:${C.dim};stroke-opacity:.75;stroke-width:2;stroke-linecap:round}.y{stroke:${C.amber}!important}.o{fill:none;stroke:${C.dim};stroke-opacity:.75;stroke-width:1;stroke-dasharray:.1 5;stroke-linecap:round}`);
   const limb = `<ellipse rx="${R}" ry="${flat.toFixed(2)}" fill="none" stroke="${C.amber}" stroke-opacity=".3" stroke-width="1" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1" transform="rotate(-90)">${S.anim('stroke-dashoffset', [1, 0], { t: cue.sphere, dur: 0.9, ease: OUT })}</ellipse>`;
   const dawn = cue.light + 0.5, halo = d => { const v = sunLook(d); return `${n1(v[0] * R * 0.12)} ${n1(-v[1] * R * 0.12)}`; };
-  const globe = `<g transform="translate(${G.x} ${G.y})">${trackBack}${sunBack}${moonBack}${S.appear(dawn, `<g transform="translate(${halo(0)})">${follow('translate', halo)}<circle r="${n1(R * 1.2)}" fill="url(#air)"/></g>`, 1.4)}${S.appear(cue.sphere, `<ellipse rx="${R}" ry="${flat.toFixed(2)}" fill="${C.bg}"/>`, 0.6)}<g clip-path="url(#disc)" style="isolation:isolate">${S.appear(dawn, ocean, 1.4)}${mesh}${ground}<g style="mix-blend-mode:multiply">${S.appear(dawn, shade, 1.4)}</g>${umbra}</g>${lights}${ripples}${limb}</g>${legend}<g transform="translate(${G.x} ${G.y})">${pin}${trackFront}${sunFront}${moonFront}</g>`;
+  const globe = `<g transform="translate(${G.x} ${G.y})">${sunTrackBack}${moonTrackBack}${sunBack}${moonBack}${S.appear(dawn, `<g transform="translate(${halo(0)})">${follow('translate', halo)}<circle r="${n1(R * 1.2)}" fill="url(#air)"/></g>`, 1.4)}${S.appear(cue.sphere, `<ellipse rx="${R}" ry="${flat.toFixed(2)}" fill="${C.bg}"/>`, 0.6)}<g clip-path="url(#disc)" style="isolation:isolate">${S.appear(dawn, ocean, 1.4)}${mesh}${ground}<g style="mix-blend-mode:multiply">${S.appear(dawn, shade, 1.4)}</g>${umbra}</g>${lights}${ripples}${limb}</g>${legend}<g transform="translate(${G.x} ${G.y})">${pin}${sunTrackFront}${moonTrackFront}${sunFront}${moonFront}</g>`;
   S.end = saved;
   return S.render(heavens + globe + stamp + strip + cursorline + text + status + command + S.cursor(track, saved, fs * 1.35));
 }
