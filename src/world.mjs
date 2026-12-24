@@ -186,7 +186,7 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
       return [255 * v, 236 * v, 200 * v, solid ? 255 : 255 * clamp((1 - q) * (size / 2) + 0.5, 0, 1)];
     });
   };
-  const moonIcon = moonSkin(0, 64);
+  const moonIcon = moonSkin(eye - moon.ra - 180, 64);
   const sunSkin = sphere(narrow ? 72 : 112, (n, q) => {
     const grit = Math.sin(9 * n[0] + 4 * Math.sin(5 * n[1])) * Math.sin(8 * n[1] + 3 * Math.sin(6 * n[0])), v = clamp(0.04 + 0.96 * n[2] ** 0.9 + 0.07 * grit * n[2], 0, 1), mid = Math.min(1, v / 0.55), top = Math.max(0, (v - 0.55) / 0.45);
     return [176 + 79 * mid, 62 + 116 * mid + 66 * top, 4 + 22 * mid + 168 * top ** 1.3, 255 * clamp((1 - q) * (narrow ? 36 : 56) + 0.5, 0, 1)];
