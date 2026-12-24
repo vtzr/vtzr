@@ -54,6 +54,43 @@ function grain() {
   return GRAIN = png(128, 128, () => [255, 176, 40, Math.floor(rnd() * 9)]);
 }
 
+const UNIT = { x: 'px', y: 'px', r: 'px', width: 'px', height: 'px', 'stroke-dashoffset': 'px' };
+const LAPS = 2160;
+export function timeline(svg) {
+  const names = new Map(), stack = [], out = [], attrs = raw => Object.fromEntries([...raw.matchAll(/([\w:-]+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
+  const rule = (body, name = 'k' + names.size.toString(36)) => { if (!names.has(body)) names.set(body, name); return names.get(body); };
+  const declare = (a, value) => {
+    if (a.type === 'rotate') return `transform:rotate(${value}deg)`;
+    if (a.type === 'scale') return `transform:scale(${value.split(/[ ,]+/).join(',')})`;
+    if (a.type === 'translate') return `transform:translate(${value.split(/[ ,]+/).map(v => v + 'px').join(',')})`;
+    if (a.attributeName === 'opacity') return `opacity:${value};visibility:${+value > 0 ? 'visible' : 'hidden'}`;
+    return `${a.attributeName}:${a.attributeName === 'd' ? `path('${value}')` : value + (UNIT[a.attributeName] ?? '')}`;
+  };
+  const convert = (tag, a) => {
+    const begin = parseFloat(a.begin ?? '0'), hold = a.repeatCount ? '' : ' forwards';
+    if (tag === 'set') return [begin, `${rule(`from,to{${declare(a, a.to)}}`)} .001s linear ${begin}s forwards`];
+    const discrete = a.calcMode === 'discrete', laps = a.accumulate ? LAPS : 1, list = a.values.split(';').map((v, i, all) => (laps > 1 && i === all.length - 1 ? String(+(+all[0] + (v - all[0]) * laps).toFixed(3)) : v));
+    const keys = a.keyTimes ? a.keyTimes.split(';').map(Number) : list.map((_, i) => i / (discrete ? list.length : list.length - 1)), splines = a.keySplines?.split(';');
+    const frames = list.map((v, i) => `${+(keys[i] * 100).toFixed(4)}%{${declare(a, v)}${splines?.[i] ? `;animation-timing-function:cubic-bezier(${splines[i].trim().split(/[ ,]+/).join(',')})` : ''}}`);
+    if (keys.at(-1) < 1) frames.push(`to{${declare(a, list.at(-1))}}`);
+    return [begin, `${rule(frames.join(''))} ${+(parseFloat(a.dur) * laps).toFixed(5)}s ${discrete ? 'step-end' : 'linear'} ${begin}s${hold || ' infinite'}`];
+  };
+  let last = 0;
+  for (const m of svg.matchAll(/<(\/?)([a-zA-Z]+)([^>]*?)(\/?)>/g)) {
+    out.push(svg.slice(last, m.index)); last = m.index + m[0].length;
+    if (/^(animate|animateTransform|set)$/.test(m[2])) { if (!m[1]) stack.at(-1).moves.push(convert(m[2], attrs(m[3]))); continue; }
+    if (!m[1] && !m[4]) stack.push({ slot: out.length, raw: m[0], moves: [] });
+    out.push(m[0]);
+    if (m[1]) {
+      const { slot, raw, moves } = stack.pop();
+      if (!moves.length) continue;
+      const play = `animation:${moves.map((v, i) => [...v, i]).sort((a, b) => a[0] - b[0] || a[2] - b[2]).map(v => v[1]).join(',')}`;
+      out[slot] = raw.includes(' style="') ? raw.replace(' style="', ` style="${play};`) : raw.replace(/>$/, ` style="${play}">`);
+    }
+  }
+  return (out.join('') + svg.slice(last)).replace('</style>', () => `${[...names].map(([body, name]) => `@keyframes ${name}{${body}}`).join('')}</style>`);
+}
+
 export function stage({ W, H, fs = 14, title, corner = '', still = false, now = new Date() }) {
   const bar = 34, cw = fs * 0.6, pace = still ? 0.002 : 1;
   let ids = 0, defs = '', style = '';
@@ -109,7 +146,7 @@ export function stage({ W, H, fs = 14, title, corner = '', still = false, now = 
     const power = still ? '' : beam(`rx="${n1(W * 0.62)}" ry="${n1(sh * 0.72)}" fill="url(#bloom)"`, ['0.05 0.01', '0.8 0.02', '1 1'], [0, 0.3, 1], 1.5, [0, 0.5, 0.34, 0], [0, 0.28, 0.55, 1], 2.1, 0.1)
       + beam(`rx="${n1(W * 0.56)}" ry="7" fill="url(#beam)"`, ['0.01 0.5', '1 1', '1 0.4'], [0, 0.5, 1], 0.95, [0, 1, 0.9, 0], [0, 0.2, 0.5, 1], 1.15, 0.05);
     const r = 12;
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}"><style>${FONTS}text{font-family:JBM,ui-monospace,Menlo,Consolas,monospace;font-size:${fs}px;white-space:pre;fill:${C.amber}}.d{fill:${C.dim}}.f{fill:${C.faint}}.s{fill:${C.soft}}.h{fill:${C.hot}}.b{font-weight:700}.u{font-size:${Math.max(10.5, fs - 2.5)}px;fill:${C.dim}}.k{fill:${C.bg};font-weight:700}${style}</style><defs>${glow('glow', falloff(C.amber, 0.1), W * 0.62, sh * 0.68)}${glow('vig', vignette, W * 0.72, sh * 0.74)}<radialGradient id="bloom">${falloff(C.amber, 0.55, C.soft)}</radialGradient><radialGradient id="beam">${falloff(C.amber, 1, C.hot)}</radialGradient><radialGradient id="sun">${falloff(C.amber, 0.55, C.soft)}</radialGradient><linearGradient id="scan" gradientUnits="userSpaceOnUse" x1="0" y1="${bar + 1}" x2="0" y2="${bar + 5}" spreadMethod="repeat"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset=".5" stop-color="#000" stop-opacity=".18"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient><pattern id="grain" width="128" height="128" patternUnits="userSpaceOnUse"><image width="128" height="128" href="${grain()}"/></pattern><clipPath id="glass"><path d="M1 ${bar + 1}H${W - 1}V${H - r}a${r - 1} ${r - 1} 0 0 1-${r - 1} ${r - 1}H${r}a${r - 1} ${r - 1} 0 0 1-${r - 1}-${r - 1}z"/></clipPath>${defs}</defs><rect x=".5" y=".5" width="${W - 1}" height="${H - 1}" rx="${r}" fill="${C.bg}" stroke="${C.line}"/><path d="M${r + 0.5} .5H${W - r - 0.5}a${r} ${r} 0 0 1 ${r} ${r}V${bar}H.5V${r + 0.5}a${r} ${r} 0 0 1 ${r}-${r}z" fill="${C.bar}"/><path d="M.5 ${bar + 0.5}H${W - 0.5}" stroke="${C.line}"/>${[22, 39, 56].map(x => `<circle cx="${x}" cy="17.5" r="5" fill="none" stroke="${C.dim}"/>`).join('')}<text x="${corner ? 76 : cx}" y="21.5" class="u"${corner ? '' : ' text-anchor="middle"'}>${esc(title)}</text>${corner ? `<text x="${W - 18}" y="21.5" text-anchor="end" class="u">${esc(corner)}</text>` : ''}<g clip-path="url(#glass)"><g${hide}>${settle}${full('url(#glow)')}${full('url(#grain)')}</g>${body}<g${hide}>${settle}${full('url(#scan)')}${full('url(#vig)')}</g>${power}</g></svg>\n`;
+    return timeline(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}"><style>${FONTS}text{font-family:JBM,ui-monospace,Menlo,Consolas,monospace;font-size:${fs}px;white-space:pre;fill:${C.amber}}.d{fill:${C.dim}}.f{fill:${C.faint}}.s{fill:${C.soft}}.h{fill:${C.hot}}.b{font-weight:700}.u{font-size:${Math.max(10.5, fs - 2.5)}px;fill:${C.dim}}.k{fill:${C.bg};font-weight:700}${style}</style><defs>${glow('glow', falloff(C.amber, 0.1), W * 0.62, sh * 0.68)}${glow('vig', vignette, W * 0.72, sh * 0.74)}<radialGradient id="bloom">${falloff(C.amber, 0.55, C.soft)}</radialGradient><radialGradient id="beam">${falloff(C.amber, 1, C.hot)}</radialGradient><radialGradient id="sun">${falloff(C.amber, 0.55, C.soft)}</radialGradient><linearGradient id="scan" gradientUnits="userSpaceOnUse" x1="0" y1="${bar + 1}" x2="0" y2="${bar + 5}" spreadMethod="repeat"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset=".5" stop-color="#000" stop-opacity=".18"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient><pattern id="grain" width="128" height="128" patternUnits="userSpaceOnUse"><image width="128" height="128" href="${grain()}"/></pattern><clipPath id="glass"><path d="M1 ${bar + 1}H${W - 1}V${H - r}a${r - 1} ${r - 1} 0 0 1-${r - 1} ${r - 1}H${r}a${r - 1} ${r - 1} 0 0 1-${r - 1}-${r - 1}z"/></clipPath>${defs}</defs><rect x=".5" y=".5" width="${W - 1}" height="${H - 1}" rx="${r}" fill="${C.bg}" stroke="${C.line}"/><path d="M${r + 0.5} .5H${W - r - 0.5}a${r} ${r} 0 0 1 ${r} ${r}V${bar}H.5V${r + 0.5}a${r} ${r} 0 0 1 ${r}-${r}z" fill="${C.bar}"/><path d="M.5 ${bar + 0.5}H${W - 0.5}" stroke="${C.line}"/>${[22, 39, 56].map(x => `<circle cx="${x}" cy="17.5" r="5" fill="none" stroke="${C.dim}"/>`).join('')}<text x="${corner ? 76 : cx}" y="21.5" class="u"${corner ? '' : ' text-anchor="middle"'}>${esc(title)}</text>${corner ? `<text x="${W - 18}" y="21.5" text-anchor="end" class="u">${esc(corner)}</text>` : ''}<g clip-path="url(#glass)"><g${hide}>${settle}${full('url(#glow)')}${full('url(#grain)')}</g>${body}<g${hide}>${settle}${full('url(#scan)')}${full('url(#vig)')}</g>${power}</g></svg>\n`);
   };
   return S;
 }

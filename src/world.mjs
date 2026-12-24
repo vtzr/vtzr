@@ -87,7 +87,7 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
   const cell = 360 / SHEET, pace = 360 / TURN, lead = (Math.ceil((sunSide + 10) / cell) * cell) - sunSide, RAMP = (2 * lead) / pace, loopAt = spinAt + RAMP, creep = TURN / 240;
   const swell = Array.from({ length: 9 }, (_, i) => (i / 8) ** 2 * lead), laps = Array.from({ length: 73 }, (_, i) => lead + i * 5);
   const follow = (attr, f, mode) => (still ? '' : [[swell, { t: spinAt, dur: RAMP }], [laps, { t: loopAt, dur: TURN, repeat: true }]].map(([list, o]) => (attr === 'translate' || attr === 'rotate' ? S.move(attr, list.map(f), o) : S.anim(attr, list.map(f), { ...o, mode, keys: mode ? list.map((_, i) => i / (list.length - 1)) : undefined }))).join(''));
-  const whirl = (inner, way = -1) => (still ? `<g>${inner}</g>` : `<g>${S.move('rotate', swell.map(d => n3(way * d)), { t: spinAt, dur: RAMP })}<g>${S.move('rotate', [0, n3(way * (360 + creep))], { t: loopAt, dur: TURN, repeat: true, sum: true })}${inner}</g></g>`);
+  const whirl = (inner, way = -1) => (still ? `<g>${inner}</g>` : `<g>${S.move('rotate', swell.map(d => n3(way * d)), { t: spinAt, dur: RAMP })}${S.move('rotate', [n3(way * lead), n3(way * (lead + 360 + creep))], { t: loopAt, dur: TURN, repeat: true, sum: true })}${inner}</g>`);
   const moon = moonAt(epoch), moonSide = wrap(moon.ra - sun.ra + sunSide), eye = sun.ra - sunSide, sunLook = d => toView(sun.dec, sunSide + d), moonLook = d => toView(moon.dec, moonSide + d);
   const seen = (v, ra) => { const c = Math.cos(ra * RAD), s = Math.sin(ra * RAD), x = v[0] * c + v[1] * s; return [v[1] * c - v[0] * s, v[2] * q0 - x * k0, v[2] * k0 + x * q0]; };
   const flipbook = (count, frame) => {
@@ -196,12 +196,11 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
   const orbiter = (look, far, r, body, name, at, grow, ...rival) => {
     const layer = (side, inner) => `<g opacity="${side * look(0)[2] > 0 ? 1 : 0}">${follow('opacity', d => (side * look(d)[2] > 0 ? 1 : 0), 'discrete')}<g transform="translate(${spotOf(look(0), far)})">${follow('translate', d => spotOf(look(d), far))}${S.appear(at, inner, grow)}</g></g>`;
     const label = `<g opacity="${room(0, r, look, far, ...rival)}">${follow('opacity', d => room(d, r, look, far, ...rival))}${S.text(0, r + 14, name, 'tag', ' text-anchor="middle"')}</g>`;
-    const id = S.id('b'); S.def(`<g id="${id}">${body}</g>`);
-    return [-1, 1].map(side => layer(side, `<use href="#${id}"/>${label}`));
+    return [-1, 1].map(side => layer(side, `${body}${label}`));
   };
   const [sunBack, sunFront] = orbiter(sunLook, SUN, sr, `<circle r="${n1(sr * 3.6)}" fill="url(#corona)"/>${image(sunSkin, sr)}`, 'sun', cue.light, 0.9, moonLook, MOON, mr);
   const copper = lunarShadow(epoch), discId = S.id('c'); S.def(`<clipPath id="${discId}"><circle r="${n1(mr)}"/></clipPath>`);
-  const phases = flipbook(30, a => image(moonSkin(a, still ? 96 : 44, true), mr));
+  const phases = flipbook(30, a => { const id = S.id('q'); S.def(image(moonSkin(a, still ? 96 : 44, true), mr).replace('<image', `<image id="${id}"`)); return `<use href="#${id}"/>`; });
   const [moonBack, moonFront] = orbiter(moonLook, MOON, mr, `<circle r="${n1(mr * 2.4)}" fill="url(#moonlight)"/><g clip-path="url(#${discId})">${phases}${copper ? `<circle r="${n1(mr)}" fill="#5B1E08" opacity="${n3(copper * 0.85)}"/>` : ''}</g>`, 'moon', cue.light + 1.1, 1.1, sunLook, SUN, sr);
   const trackOf = (dec, far, at, cls) => {
     const half = Math.acos(clamp(-Math.tan(dec * RAD) * (k0 / q0), -1, 1)) / RAD;
@@ -244,7 +243,7 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
     const t0 = sayAt + j * EVERY, F = 52, len = 1.7, facing = Math.min(...[0, 0.85, 1.7].map(d => Math.abs(toView(home.lat, home.lon - lon0 + degAt(t0 + d))[2])));
     if (facing < 0.34) continue;
     const ks = Array.from({ length: F }, (_, i) => ((i / (F - 1)) * len) / LOOP), frames = ks.map((k, i) => ripple(t0 + k * LOOP, 0.03 + 3 * (i / (F - 1))));
-    ripples += `<g opacity="0">${S.anim('opacity', [0, 1, 0.75, 0, 0], { t: t0, dur: LOOP, keys: [0, 0.1 / LOOP, 1.1 / LOOP, len / LOOP, 1], repeat: true })}<path id="rp${j}" d="${frames[0]}" fill="none">${S.anim('d', [...frames, frames[F - 1]], { t: t0, dur: LOOP, keys: [...ks, 1], mode: 'discrete', repeat: true })}</path><use href="#rp${j}" stroke="${C.amber}" stroke-width="9" stroke-opacity=".2"/><use href="#rp${j}" stroke="${C.soft}" stroke-width="1.4"/></g>`;
+    ripples += `<g opacity="0">${S.anim('opacity', [0, 1, 0.75, 0, 0], { t: t0, dur: LOOP, keys: [0, 0.1 / LOOP, 1.1 / LOOP, len / LOOP, 1], repeat: true })}${[`stroke="${C.amber}" stroke-width="9" stroke-opacity=".2"`, `stroke="${C.soft}" stroke-width="1.4"`].map(look => `<path d="${frames[0]}" fill="none" ${look}>${S.anim('d', [...frames, frames[F - 1]], { t: t0, dur: LOOP, keys: [...ks, 1], mode: 'discrete', repeat: true })}</path>`).join('')}</g>`;
   }
 
   const STARS = NEAR.map(([far, speed, name]) => [arrival({ ly: far, speed }, first), name]);
@@ -271,7 +270,7 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
     + S.appear(travel - 0.5, `<path d="M${xz - (narrow ? 9 : 17)} ${midY + 5}l4-10m2 10l4-10" stroke="${C.dim}" stroke-width="1.2" fill="none"/>`, 0.7);
   const [toMoon, toSun] = [gap.moon / K.c, gap.sun / K.c], leave = travel + TRIP + 0.6, [a0, a1, b0, b1] = [x0 + (narrow ? 8 : 10), xm - im - 3, xm + im + 3, xs - is - 1], CYCLE = Math.ceil((toSun + 6) / 10) * 10;
   const beam = [[0, a0], [toMoon, a1], ...Array.from({ length: 33 }, (_, i) => [toMoon * (toSun / toMoon) ** (i / 32), b0 + ((b1 - b0) * i) / 32]), [CYCLE, b1]], beamKeys = beam.map(v => v[0] / CYCLE), beamAt = { t: leave, dur: CYCLE, keys: beamKeys, repeat: true };
-  const photon = still ? '' : `<g opacity="0">${S.anim('opacity', [1, 1, 0, 0], { t: leave, dur: CYCLE, keys: [0, (toSun + 3) / CYCLE, (toSun + 4.5) / CYCLE, 1], repeat: true })}<path d="M${a0} ${midY}H${a0}" stroke="${C.hot}" stroke-width="1.5" stroke-opacity=".75">${S.anim('d', beam.map(v => `M${a0} ${midY}H${v[1].toFixed(2)}`), beamAt)}</path><g transform="translate(${a0} ${midY})">${S.move('translate', beam.map(v => `${v[1].toFixed(2)} ${midY}`), beamAt)}<circle r="6" fill="url(#spark)"/><circle r="1.8" fill="${C.hot}"/></g></g>`;
+  const photon = still ? '' : `<g opacity="0">${S.anim('opacity', [1, 1, 0, 0], { t: leave, dur: CYCLE, keys: [0, (toSun + 3) / CYCLE, (toSun + 4.5) / CYCLE, 1], repeat: true })}<rect x="${a0}" y="${n1(midY - 0.75)}" height="1.5" width="0" fill="${C.hot}" fill-opacity=".75">${S.anim('width', beam.map(v => (v[1] - a0).toFixed(2)), beamAt)}</rect><g transform="translate(${a0} ${midY})">${S.move('translate', beam.map(v => `${v[1].toFixed(2)} ${midY}`), beamAt)}<circle r="6" fill="url(#spark)"/><circle r="1.8" fill="${C.hot}"/></g></g>`;
   const line = S.appear(travel - 0.5, `<path d="M${x0 + 8} ${midY}H${n1(x1)}" class="o"/>`, 0.8);
 
   const { km, rate: LIGHT } = front, digits = String(Math.floor(km)).length, size0 = narrow ? 15 : 17, dw = size0 * 0.6;
@@ -291,7 +290,7 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
   const field = CATALOGUE.map(([ra, dec, mag]) => { const [a, d] = ofDate(ra, dec); return [wrap(a - eye + 180) * tilt, cone(d), mag]; }).filter(p => p[1] - top > -210 && p[1] - top < 240);
   const bins = [[-9, 1.5, 2.6, 0.62], [1.5, 2.8, 2, 0.46], [2.8, 3.8, 1.6, 0.32], [3.8, 9, 1.2, 0.2]].map(([a, b, w, o]) => `<path stroke="${C.soft}" stroke-width="${w}" stroke-opacity="${o}" stroke-linecap="round" d="${field.filter(p => p[2] >= a && p[2] < b).flatMap(([t, q]) => [t, t - 360 * tilt].map(g => `M${n1(-q * Math.sin(g * RAD))} ${n1(hemi * q * Math.cos(g * RAD))}h0`)).join('')}"/>`).join('');
   S.def(`<clipPath id="${bandId}"><rect x="${frame[0]}" y="${frame[1]}" width="${frame[2]}" height="${n1(frame[3])}"/></clipPath>`);
-  const sweep = still ? bins : `<g>${S.move('rotate', swell.map(d => n3(hemi * d * tilt)), { t: spinAt, dur: RAMP })}<g>${S.move('rotate', [0, n3(hemi * 360 * tilt)], { t: loopAt, dur: TURN, repeat: true })}${bins}</g></g>`;
+  const sweep = still ? bins : `<g>${S.move('rotate', swell.map(d => n3(hemi * d * tilt)), { t: spinAt, dur: RAMP })}${S.move('rotate', [n3(hemi * lead * tilt), n3(hemi * (lead + 360) * tilt)], { t: loopAt, dur: TURN, repeat: true })}${bins}</g>`;
   const heavens = S.appear(cue.sphere, `<g clip-path="url(#${bandId})"><g transform="translate(${G.x} ${n1(G.y - hemi * top)})">${sweep}</g></g>`, 1.4);
 
   const t0 = now.getTime(), near = distances(t0), soon = distances(t0 + 60000), later = distances(t0 - 60000), HR = R * (narrow ? 1.1 : 1.075), hs = narrow ? 8.6 : 10.4, advance = (hs * 0.6) / HR / RAD, stripId = S.id('c');
