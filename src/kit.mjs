@@ -73,7 +73,7 @@ export function timeline(svg) {
     const keys = a.keyTimes ? a.keyTimes.split(';').map(Number) : list.map((_, i) => i / (discrete ? list.length : list.length - 1)), splines = a.keySplines?.split(';');
     const frames = list.map((v, i) => `${+(keys[i] * 100).toFixed(4)}%{${declare(a, v)}${splines?.[i] ? `;animation-timing-function:cubic-bezier(${splines[i].trim().split(/[ ,]+/).join(',')})` : ''}}`);
     if (keys.at(-1) < 1) frames.push(`to{${declare(a, list.at(-1))}}`);
-    return [begin, `${rule(frames.join(''))} ${+(parseFloat(a.dur) * laps).toFixed(5)}s ${discrete ? 'step-end' : 'linear'} ${begin}s${hold || ' infinite'}`];
+    return [begin, `${rule(frames.join(''))} ${+(parseFloat(a.dur) * laps).toFixed(5)}s ${discrete ? 'step-end' : 'linear'} ${begin}s${hold || (a.repeatCount === 'indefinite' ? ' infinite' : ` ${a.repeatCount}`)}`];
   };
   let last = 0;
   for (const m of svg.matchAll(/<(\/?)([a-zA-Z]+)([^>]*?)(\/?)>/g)) {
@@ -103,7 +103,7 @@ export function stage({ W, H, fs = 14, title, corner = '', still = false, now = 
   };
   S.anim = (attr, values, { t = 0, dur = 1, keys, mode, ease, repeat, sum, tag = 'animate', type } = {}) => {
     const spline = ease ? ` calcMode="spline" keySplines="${Array(values.length - 1).fill(ease).join(';')}"` : mode ? ` calcMode="${mode}"` : '';
-    return `<${tag} attributeName="${attr}"${type ? ` type="${type}"` : ''} values="${values.join(';')}"${keys ? ` keyTimes="${keys.map(k => +Math.min(1, k).toFixed(5)).join(';')}"` : ''}${spline} begin="${S.at(t)}" dur="${repeat ? n3(dur) : +(dur * pace).toFixed(5)}s" ${repeat ? 'repeatCount="indefinite"' : 'fill="freeze"'}${sum ? ' accumulate="sum"' : ''}/>`;
+    return `<${tag} attributeName="${attr}"${type ? ` type="${type}"` : ''} values="${values.join(';')}"${keys ? ` keyTimes="${keys.map(k => +Math.min(1, k).toFixed(5)).join(';')}"` : ''}${spline} begin="${S.at(t)}" dur="${repeat ? n3(dur) : +(dur * pace).toFixed(5)}s" ${repeat ? `repeatCount="${repeat === true ? 'indefinite' : repeat}"` : 'fill="freeze"'}${sum ? ' accumulate="sum"' : ''}/>`;
   };
   S.move = (type, values, o) => S.anim('transform', values, { ...o, tag: 'animateTransform', type });
   S.on = t => `<set attributeName="opacity" to="1" begin="${S.at(t)}" fill="freeze"/>`;
