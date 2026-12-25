@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { C, EASE, OUT, RAD, esc, falloff, here, n1, n3, num, png, profile, rng, stage, zoneOffset } from './kit.mjs';
 import { agenda, celebrate } from './feasts.mjs';
+import { midnights } from './newyear.mjs';
 import { K, arrival, camera, cross, distances, dot, lightFront, lightYears, lightness, lunarShadow, moonAt, moonFace, orbitSpeed, outline, size as norm, solarAltitude, solarShadow, spheroid, spinSpeed, starsOf, sunAt, unit, wrap } from './physics.mjs';
 
 const LAND = readFileSync(join(here, 'land.txt'), 'utf8').split('\n');
@@ -335,5 +336,5 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
   const globe = `<g transform="translate(${G.x} ${G.y})">${sunTrackBack}${moonTrackBack}${sunBack}${moonBack}${S.appear(dawn, `<g transform="translate(${halo(0)})">${follow('translate', halo)}<circle r="${n1(R * 1.2)}" fill="url(#air)"/></g>`, 1.4)}${S.appear(cue.sphere, `<ellipse rx="${R}" ry="${flat.toFixed(2)}" fill="${C.bg}"/>`, 0.6)}<g clip-path="url(#disc)" style="isolation:isolate">${S.appear(dawn, ocean, 1.4)}${mesh}${ground}<g style="mix-blend-mode:multiply">${S.appear(dawn, shade, 1.4)}</g>${umbra}</g>${lights}${ripples}${limb}</g>${legend}<g transform="translate(${G.x} ${G.y})">${pin}${sunTrackFront}${moonTrackFront}${sunFront}${moonFront}</g>`;
   const joy = celebrate(event, { S, R, G, W, narrow, still, top: 36, floor: narrow ? G.y + R * 1.6 : headY - 28 }, cue.spin + 1.2), around = inner => (inner ? `<g transform="translate(${G.x} ${G.y})">${inner}</g>` : '');
   S.end = saved;
-  return S.render(heavens + joy.sky + around(joy.back) + globe + around(joy.front) + stamp + strip + cursorline + text + status + command + S.cursor(track, saved, fs * 1.35));
+  return S.render(heavens + joy.sky + around(joy.back) + globe + around(midnights(now, { S, R, float, still, ready: cue.spin + 1.2 }) + joy.front) + stamp + strip + cursorline + text + status + command + S.cursor(track, saved, fs * 1.35));
 }

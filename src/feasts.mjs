@@ -1,4 +1,5 @@
 import { C, zoneOffset } from './kit.mjs';
+import { RISE, newYear } from './newyear.mjs';
 
 const n1 = v => String(Math.round(v * 10) / 10), n2 = v => String(Math.round(v * 100) / 100), DAY = 86400000;
 
@@ -44,7 +45,10 @@ function christmas({ S, R, narrow, still, W, top, floor }) {
   return { back: craft(false) + dust(false), front: dust(true) + craft(true), sky: flakes };
 }
 
-const FEASTS = [{ month: 12, day: 25, draw: christmas, line: () => '// merry christmas, from orbit' }];
+const FEASTS = [
+  { month: 12, day: 25, draw: christmas, lead: 0, line: () => '// merry christmas, from orbit' },
+  { month: 1, day: 1, draw: newYear, lead: RISE, line: year => `// happy ${year}, one more lap around the sun` },
+];
 const HORIZON = 43200;
 
 export function agenda(now, zone) {
@@ -53,9 +57,9 @@ export function agenda(now, zone) {
 }
 
 export function celebrate(event, scene, ready) {
-  const { S, still } = scene, { from, to, near, draw } = event;
+  const { S, still } = scene, { from, to, near, draw, lead } = event;
   if (!near || (still && from > 0)) return { back: '', front: '', sky: '' };
-  const at = still ? 0 : Math.max(from, ready), made = draw({ ...scene, event, at });
-  const timed = inner => (!inner ? '' : still ? inner : `<g opacity="0">${S.anim('opacity', [0, 1], { t: at, dur: from > ready ? 0.6 : 1.6 })}${S.off(to)}${inner}</g>`);
-  return { back: timed(made.back), front: timed(made.front), sky: timed(made.sky) };
+  const at = still ? 0 : Math.max(from - lead, ready), made = draw({ ...scene, event, at, ready });
+  const timed = inner => (!inner ? '' : still ? inner : `<g opacity="0">${S.anim('opacity', [0, 1], { t: at, dur: lead ? 0.05 : from > ready ? 0.6 : 1.6 })}${S.off(to)}${inner}</g>`);
+  return { back: timed(made.back), front: timed(made.front) + (made.before ?? ''), sky: timed(made.sky) };
 }
