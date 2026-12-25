@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { C, EASE, OUT, RAD, esc, falloff, here, n1, n3, num, png, profile, rng, stage, zoneOffset } from './kit.mjs';
+import { agenda, celebrate } from './feasts.mjs';
 import { K, arrival, camera, cross, distances, dot, lightFront, lightYears, lightness, lunarShadow, moonAt, moonFace, orbitSpeed, outline, size as norm, solarAltitude, solarShadow, spheroid, spinSpeed, starsOf, sunAt, unit, wrap } from './physics.mjs';
 
 const LAND = readFileSync(join(here, 'land.txt'), 'utf8').split('\n');
@@ -21,6 +22,7 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
   const YEAR = 31557600000, known = new Date(profile.first), stated = new Date(stats.signal?.first ?? known), first = Math.abs(stated - known) < 129600000 ? known : stated;
   const front = lightFront(first, now, profile.home, { ra: 219.902, dec: -60.834 }), ly = front.years;
   const month = d => `${d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }).toLowerCase()} ${d.getUTCFullYear()}`, since = month(first);
+  const event = agenda(now, profile.home.zone), plain = '// still travelling, at the speed of light', party = event.from < 20;
   const code = [
     ['// changing the world one line at a time'],
     ["import { vtzr } from 'brasil/sp'", `since ${profile.since}`],
@@ -35,7 +37,7 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
     ['vtzr.knows', '<tspan class="h b">undefined</tspan>', 'knows'],
     [''],
     ["vtzr.say('hello world')", since, 'say'],
-    ['// still travelling, at the speed of light', '', 'far'],
+    [party ? event.line : plain, '', 'far'],
   ];
 
   let t = still ? 0 : 1.7, text = '', bands = [];
@@ -51,7 +53,8 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
     }
     times.forEach((v, k) => track.push([v, X + k * cw + 1, y]));
     text += S.show(times[0], S.text(gut, y, i + 1, 'u', ' text-anchor="end"'));
-    if (src) text += S.typed(X, y, paint(src), times);
+    const swap = name === 'far' && event.near && !still ? (party ? event.to : event.from) : 0;
+    if (src) text += swap ? `<g>${S.off(swap)}${S.typed(X, y, paint(src), times)}</g><g opacity="0">${S.on(swap)}${party ? '' : S.off(event.to)}${S.text(X, y, paint(party ? plain : event.line))}</g>` : S.typed(X, y, paint(src), times);
     if (hint) {
       const hx = X + (src.length + 2) * cw, pre = '<tspan class="f">» </tspan>'.replace('»', '·');
       const inner = hint === 'utc' ? S.text(hx, y, pre) + S.clock(hx + 2 * cw, y, fs, 'd', true) + S.text(hx + 11 * cw, y, 'utc', 'd')
@@ -330,6 +333,7 @@ export function world({ stats, now = new Date(), narrow = false, still = false }
   const limb = `<ellipse rx="${R}" ry="${flat.toFixed(2)}" fill="none" stroke="${C.amber}" stroke-opacity=".3" stroke-width="1" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1" transform="rotate(-90)">${S.anim('stroke-dashoffset', [1, 0], { t: cue.sphere, dur: 0.9, ease: OUT })}</ellipse>`;
   const dawn = cue.light + 0.5, halo = d => { const v = sunLook(d); return `${n1(v[0] * R * 0.12)} ${n1(-v[1] * R * 0.12)}`; };
   const globe = `<g transform="translate(${G.x} ${G.y})">${sunTrackBack}${moonTrackBack}${sunBack}${moonBack}${S.appear(dawn, `<g transform="translate(${halo(0)})">${follow('translate', halo)}<circle r="${n1(R * 1.2)}" fill="url(#air)"/></g>`, 1.4)}${S.appear(cue.sphere, `<ellipse rx="${R}" ry="${flat.toFixed(2)}" fill="${C.bg}"/>`, 0.6)}<g clip-path="url(#disc)" style="isolation:isolate">${S.appear(dawn, ocean, 1.4)}${mesh}${ground}<g style="mix-blend-mode:multiply">${S.appear(dawn, shade, 1.4)}</g>${umbra}</g>${lights}${ripples}${limb}</g>${legend}<g transform="translate(${G.x} ${G.y})">${pin}${sunTrackFront}${moonTrackFront}${sunFront}${moonFront}</g>`;
+  const joy = celebrate(event, { S, R, G, W, narrow, still, top: 36, floor: narrow ? G.y + R * 1.6 : headY - 28 }, cue.spin + 1.2), around = inner => (inner ? `<g transform="translate(${G.x} ${G.y})">${inner}</g>` : '');
   S.end = saved;
-  return S.render(heavens + globe + stamp + strip + cursorline + text + status + command + S.cursor(track, saved, fs * 1.35));
+  return S.render(heavens + joy.sky + around(joy.back) + globe + around(joy.front) + stamp + strip + cursorline + text + status + command + S.cursor(track, saved, fs * 1.35));
 }

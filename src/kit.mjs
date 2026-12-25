@@ -69,7 +69,7 @@ export function timeline(svg) {
   const convert = (tag, a) => {
     const begin = parseFloat(a.begin ?? '0'), hold = a.repeatCount ? '' : ' forwards';
     if (tag === 'set') return [begin, `${rule(`from,to{${declare(a, a.to)}}`)} .001s linear ${begin}s forwards`];
-    const discrete = a.calcMode === 'discrete', laps = a.accumulate ? LAPS : 1, list = a.values.split(';').map((v, i, all) => (laps > 1 && i === all.length - 1 ? String(+(+all[0] + (v - all[0]) * laps).toFixed(3)) : v));
+    const discrete = a.calcMode === 'discrete', laps = a.accumulate ? LAPS : 1, list = (a.values ?? `${a.from};${a.to}`).split(';').map((v, i, all) => (laps > 1 && i === all.length - 1 ? String(+(+all[0] + (v - all[0]) * laps).toFixed(3)) : v));
     const keys = a.keyTimes ? a.keyTimes.split(';').map(Number) : list.map((_, i) => i / (discrete ? list.length : list.length - 1)), splines = a.keySplines?.split(';');
     const frames = list.map((v, i) => `${+(keys[i] * 100).toFixed(4)}%{${declare(a, v)}${splines?.[i] ? `;animation-timing-function:cubic-bezier(${splines[i].trim().split(/[ ,]+/).join(',')})` : ''}}`);
     if (keys.at(-1) < 1) frames.push(`to{${declare(a, list.at(-1))}}`);
