@@ -56,6 +56,7 @@ function grain() {
 
 const UNIT = { x: 'px', y: 'px', r: 'px', width: 'px', height: 'px', 'stroke-dashoffset': 'px' };
 const LAPS = 2160;
+const WALL = '@property --o{syntax:"&lt;number&gt;";inherits:true;initial-value:0}@property --t{syntax:"&lt;number&gt;";inherits:false;initial-value:0}@property --a{syntax:"&lt;number&gt;";inherits:false;initial-value:0}@keyframes wall{from{--a:0}to{--a:1000000}}@supports (interpolate-size:allow-keywords){:root{--t:1000000;--o:round(calc(var(--t) - var(--a)),.1);transition:--t 1000000s linear;animation:wall 1000000s linear infinite}@starting-style{:root{--t:0}}}';
 export function timeline(svg) {
   const names = new Map(), stack = [], out = [], attrs = raw => Object.fromEntries([...raw.matchAll(/([\w:-]+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
   const rule = (body, name = 'k' + names.size.toString(36)) => { if (!names.has(body)) names.set(body, name); return names.get(body); };
@@ -68,12 +69,12 @@ export function timeline(svg) {
   };
   const convert = (tag, a) => {
     const begin = parseFloat(a.begin ?? '0'), hold = a.repeatCount ? '' : ' forwards';
-    if (tag === 'set') return [begin, `${rule(`from,to{${declare(a, a.to)}}`)} .001s linear ${begin}s forwards`];
+    if (tag === 'set') return [begin, `${rule(`from,to{${declare(a, a.to)}}`)} .001s linear forwards`];
     const discrete = a.calcMode === 'discrete', laps = a.accumulate ? LAPS : 1, list = (a.values ?? `${a.from};${a.to}`).split(';').map((v, i, all) => (laps > 1 && i === all.length - 1 ? String(+(+all[0] + (v - all[0]) * laps).toFixed(3)) : v));
     const keys = a.keyTimes ? a.keyTimes.split(';').map(Number) : list.map((_, i) => i / (discrete ? list.length : list.length - 1)), splines = a.keySplines?.split(';');
     const frames = list.map((v, i) => `${+(keys[i] * 100).toFixed(4)}%{${declare(a, v)}${splines?.[i] ? `;animation-timing-function:cubic-bezier(${splines[i].trim().split(/[ ,]+/).join(',')})` : ''}}`);
     if (keys.at(-1) < 1) frames.push(`to{${declare(a, list.at(-1))}}`);
-    return [begin, `${rule(frames.join(''))} ${+(parseFloat(a.dur) * laps).toFixed(5)}s ${discrete ? 'step-end' : 'linear'} ${begin}s${hold || (a.repeatCount === 'indefinite' ? ' infinite' : ` ${a.repeatCount}`)}`];
+    return [begin, `${rule(frames.join(''))} ${+(parseFloat(a.dur) * laps).toFixed(5)}s ${discrete ? 'step-end' : 'linear'}${hold || (a.repeatCount === 'indefinite' ? ' infinite' : ` ${a.repeatCount}`)}`];
   };
   let last = 0;
   for (const m of svg.matchAll(/<(\/?)([a-zA-Z]+)([^>]*?)(\/?)>/g)) {
@@ -84,11 +85,11 @@ export function timeline(svg) {
     if (m[1]) {
       const { slot, raw, moves } = stack.pop();
       if (!moves.length) continue;
-      const play = `animation:${moves.map((v, i) => [...v, i]).sort((a, b) => a[0] - b[0] || a[2] - b[2]).map(v => v[1]).join(',')}`;
+      const order = moves.map((v, i) => [...v, i]).sort((a, b) => a[0] - b[0] || a[2] - b[2]), play = `animation:${order.map(v => v[1]).join(',')};animation-delay:${order.map(v => `calc(${v[0]}s - var(--o)*1s)`).join(',')}`;
       out[slot] = raw.includes(' style="') ? raw.replace(' style="', ` style="${play};`) : raw.replace(/>$/, ` style="${play}">`);
     }
   }
-  return (out.join('') + svg.slice(last)).replace('</style>', () => `${[...names].map(([body, name]) => `@keyframes ${name}{${body}}`).join('')}</style>`);
+  return (out.join('') + svg.slice(last)).replace('</style>', () => `${WALL}${[...names].map(([body, name]) => `@keyframes ${name}{${body}}`).join('')}</style>`);
 }
 
 export function stage({ W, H, fs = 14, title, corner = '', still = false, now = new Date() }) {
