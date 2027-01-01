@@ -68,11 +68,11 @@ const gitAuthEnv = {
 function measure(full, dir) {
   const clone = env => execFileSync('git', ['clone', '--quiet', '--depth', '1', `https://github.com/${full}.git`, dir], { stdio: 'ignore', env });
   try { clone(gitAuthEnv); } catch { rmSync(dir, { recursive: true, force: true }); clone({ ...process.env, GIT_TERMINAL_PROMPT: '0' }); }
-  const out = execFileSync('cloc', ['.', '--json', '--quiet', `--exclude-lang=${EXCLUDE_LANGS}`, `--exclude-dir=${EXCLUDE_DIRS}`, '--not-match-f=(package-lock|yarn\\.lock|pnpm-lock|\\.min\\.)'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const out = execFileSync('cloc', ['.', '--json', '--quiet', '--timeout=0', `--exclude-lang=${EXCLUDE_LANGS}`, `--exclude-dir=${EXCLUDE_DIRS}`, '--not-match-f=(package-lock|yarn\\.lock|pnpm-lock|\\.min\\.)'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   return out.trim() ? JSON.parse(out).SUM?.code ?? 0 : 0;
 }
 
-async function countLines(repos) {
+async function countLines(repos, known = 0) {
   const work = mkdtempSync(join(tmpdir(), 'loc-'));
   let total = 0, skipped = 0;
   for (const full of repos) {
@@ -90,7 +90,7 @@ async function countLines(repos) {
     }
   }
   console.log(`repositories: ${repos.length}, skipped: ${skipped}`);
-  return total;
+  return skipped ? Math.max(total, known) : total;
 }
 
 async function contributionWeeks() {
@@ -123,7 +123,7 @@ let stats;
 if (full) {
   stats = {
     commits: await totalCommits(),
-    loc: await countLines(await ownRepos()),
+    loc: await countLines(await ownRepos(), cached?.loc),
     heatmap: await contributionWeeks(),
     signal: await signal(now),
     updatedAt: now.toISOString(),
